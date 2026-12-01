@@ -1,3 +1,10 @@
+## [1.19.17](https://github.com/martynvdijke/immich-swipe/compare/v1.19.16...v1.19.17) (2026-12-01)
+
+
+### Bug Fixes
+
+* **deps:** update module modernc.org/sqlite to v1.64.0 ([473a62b](https://github.com/martynvdijke/immich-swipe/commit/473a62b7937e2916ed0009b9585c0b7335157d9b))
+
 ## [1.19.16](https://github.com/martynvdijke/immich-swipe/compare/v1.19.15...v1.19.16) (2026-12-01)
 
 ## [1.19.15](https://github.com/martynvdijke/immich-swipe/compare/v1.19.14...v1.19.15) (2026-11-28)
