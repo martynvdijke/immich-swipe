@@ -1,3 +1,10 @@
+## [1.19.20](https://github.com/martynvdijke/immich-swipe/compare/v1.19.19...v1.19.20) (2026-12-04)
+
+
+### Bug Fixes
+
+* **trmnl:** use an available Ruby for the lint job ([09fa7df](https://github.com/martynvdijke/immich-swipe/commit/09fa7df415e5a3f3dbcbe6e2b467387aa3ece115))
+
 ## [1.19.19](https://github.com/martynvdijke/immich-swipe/compare/v1.19.18...v1.19.19) (2026-12-03)
 
 ## [1.19.18](https://github.com/martynvdijke/immich-swipe/compare/v1.19.17...v1.19.18) (2026-12-02)
