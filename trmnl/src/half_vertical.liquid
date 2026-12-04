@@ -1,0 +1,33 @@
+<div class="layout layout--col gap">
+  <div class="col col--start gap">
+    <div class="item">
+      <div class="content">
+        <span class="label">Kept</span>
+        <span class="value value--medium">{{ keptCount }}</span>
+      </div>
+    </div>
+    <div class="item">
+      <div class="content">
+        <span class="label">Deleted</span>
+        <span class="value value--medium">{{ deletedCount }}</span>
+      </div>
+    </div>
+    <div class="item">
+      <div class="content">
+        <span class="label">Total: {{ totalCount }}</span>
+      </div>
+    </div>
+    {% if users.size > 1 %}
+      {% for user in users %}
+      <div class="item">
+        <div class="content">
+          <span class="value value--small">{{ user.userName }}: {{ user.keptCount }} / {{ user.deletedCount }}</span>
+        </div>
+      </div>
+      {% endfor %}
+    {% endif %}
+  </div>
+</div>
+<div class="title_bar">
+  <span class="title">Immich Swipe Stats</span>
+</div>

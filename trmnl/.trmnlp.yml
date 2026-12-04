@@ -1,0 +1,11 @@
+# TRMNLP configuration
+# {{ env.VARIABLE }} interpolation is available here
+---
+watch:
+  - .trmnlp.yml
+  - src
+transform_runtime: enabled
+custom_fields:
+  url: ""
+variables:
+  trmnl: {}

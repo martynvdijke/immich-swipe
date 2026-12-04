@@ -1,0 +1,51 @@
+<div class="layout layout--col layout--stretch gap">
+  {% if error %}
+    <div class="item">
+      <span class="value value--medium">{{ error }}</span>
+    </div>
+  {% else %}
+    <div class="grid grid--cols-3">
+      <div class="item">
+        <div class="content">
+          <span class="label">Kept</span>
+          <span class="value value--large">{{ keptCount }}</span>
+        </div>
+      </div>
+      <div class="item">
+        <div class="content">
+          <span class="label">Deleted</span>
+          <span class="value value--large">{{ deletedCount }}</span>
+        </div>
+      </div>
+      <div class="item">
+        <div class="content">
+          <span class="label">Total</span>
+          <span class="value value--large">{{ totalCount }}</span>
+        </div>
+      </div>
+    </div>
+    <div class="hr"></div>
+    {% if users.size > 1 %}
+    <div class="grid grid--cols-2">
+      {% for user in users %}
+      <div class="item">
+        <div class="content">
+          <span class="label">{{ user.userName }}</span>
+          <span class="value value--small">{{ user.keptCount }} kept · {{ user.deletedCount }} deleted</span>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="item">
+      <div class="content">
+        <span class="label">Last updated</span>
+        <span class="value value--small">{{ updatedAt | date: "%b %d, %H:%M" }}</span>
+      </div>
+    </div>
+    {% endif %}
+  {% endif %}
+  <div class="title_bar">
+    <span class="title">Immich Swipe Stats</span>
+  </div>
+</div>

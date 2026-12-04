@@ -1,0 +1,79 @@
+name: trml
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'trmnl/**'
+      - '.github/workflows/trml.yaml'
+  pull_request:
+    paths:
+      - 'trmnl/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199 # v1.338.0
+        with:
+          ruby-version: '4.0.10'
+      - run: gem install trmnl_preview -v 0.11.0
+      - name: Lint TRMNL plugins
+        run: |
+          for d in trmnl/*/; do
+            echo "Linting $d"
+            trmnlp lint --dir "$d"
+          done
+
+  push:
+    needs: lint
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199 # v1.338.0
+        with:
+          ruby-version: '4.0.10'
+      - run: gem install trmnl_preview -v 0.11.0
+      - name: Bootstrap or require TRMNL plugin IDs
+        run: |
+          created_any=0
+          for dir in trmnl/*/; do
+            file="$dir/src/settings.yml"
+            plugin_id=$(ruby -e 'require "yaml"; puts YAML.load_file(ARGV[0])["id"].to_s.strip' "$file")
+            if [ -n "$plugin_id" ]; then
+              echo "$file: TRMNL plugin ID: $plugin_id"
+              continue
+            fi
+
+            echo "::warning::$file has no plugin ID set. Creating a new TRMNL plugin..."
+            output=$(trmnlp push --force --dir "$dir" 2>&1 || true)
+            echo "$output"
+            new_id=$(printf '%s\n' "$output" | grep -oE '/plugin_settings/[0-9]+/edit' | grep -oE '[0-9]+' | tail -1)
+            if [ -n "$new_id" ]; then
+              echo "::error::$file: Created TRMNL plugin with ID $new_id. Add 'id: $new_id' to $file and commit it so future pushes update this plugin instead of creating new ones."
+              created_any=1
+            else
+              echo "::error::$file: Could not extract the created plugin ID from the push output. Check the TRMNL dashboard for the new plugin and set its ID in $file."
+              exit 1
+            fi
+          done
+          if [ "$created_any" -eq 1 ]; then
+            echo "::error::One or more new TRMNL plugins were created above. Pin their IDs in settings.yml and commit before pushing updates."
+            exit 1
+          fi
+        env:
+          TRMNL_API_KEY: ${{ secrets.TRML_TOKEN }}
+      - name: Push TRMNL plugins
+        run: |
+          for dir in trmnl/*/; do
+            echo "Pushing $dir"
+            trmnlp push --force --dir "$dir"
+          done
+        env:
+          TRMNL_API_KEY: ${{ secrets.TRML_TOKEN }}
