@@ -1,3 +1,10 @@
+## [1.19.21](https://github.com/martynvdijke/immich-swipe/compare/v1.19.20...v1.19.21) (2026-12-04)
+
+
+### Bug Fixes
+
+* **trmnl:** lint and push the plugin at trmnl/ root ([952343c](https://github.com/martynvdijke/immich-swipe/commit/952343cb2d9e9ca34877609db0ba173a970dd0d9))
+
 ## [1.19.20](https://github.com/martynvdijke/immich-swipe/compare/v1.19.19...v1.19.20) (2026-12-04)
 
 
