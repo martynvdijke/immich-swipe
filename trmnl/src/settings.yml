@@ -9,7 +9,7 @@ serverless_language:
 polling_url: "{{url}}/api/trmnl/stats"
 polling_headers: ''
 polling_body: ''
-id:
+id: 560366
 oauth_enabled: 'false'
 oauth_pkce_enabled: 'no'
 oauth_authorize_url: ''
