@@ -25,7 +25,7 @@ jobs:
       - run: gem install trmnl_preview -v 0.11.0
       - name: Lint TRMNL plugins
         run: |
-          for d in trmnl/*/; do
+          for d in trmnl/; do
             echo "Linting $d"
             trmnlp lint --dir "$d"
           done
@@ -43,7 +43,7 @@ jobs:
       - name: Bootstrap or require TRMNL plugin IDs
         run: |
           created_any=0
-          for dir in trmnl/*/; do
+          for dir in trmnl/; do
             file="$dir/src/settings.yml"
             plugin_id=$(ruby -e 'require "yaml"; puts YAML.load_file(ARGV[0])["id"].to_s.strip' "$file")
             if [ -n "$plugin_id" ]; then
@@ -71,7 +71,7 @@ jobs:
           TRMNL_API_KEY: ${{ secrets.TRML_TOKEN }}
       - name: Push TRMNL plugins
         run: |
-          for dir in trmnl/*/; do
+          for dir in trmnl/; do
             echo "Pushing $dir"
             trmnlp push --force --dir "$dir"
           done
