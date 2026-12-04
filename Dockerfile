@@ -17,7 +17,7 @@ RUN VERSION=$(grep -o '"version": *"[^"]*"' package.json | cut -d'"' -f4) && \
     CGO_ENABLED=0 go build -ldflags="-X main.Version=$VERSION" -o immich-swipe-server .
 
 # Stage 3: Runtime
-FROM alpine:3.24
+FROM alpine:3.25
 
 RUN apk --no-cache add ca-certificates
 
