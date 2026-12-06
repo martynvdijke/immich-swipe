@@ -603,14 +603,37 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
                       scale: 0.94,
                       isLoop: false,
                       allowedSwipeDirection: const AllowedSwipeDirection.only(left: true, right: true),
-                      onSwipe: (oldIdx, currentIdx, direction) async {
+                      onSwipe: (oldIdx, currentIdx, direction) {
                         HapticFeedback.lightImpact();
-                        // FIX 3: resolve swiped asset BEFORE await that mutates deck
+                        // CardSwiper keeps its own cursor and advances it after every
+                        // committed swipe, while `review.assets` is a shrinking queue
+                        // whose head is the card under the finger. Advancing both
+                        // double-advances the deck: the card that surfaces is the one
+                        // *after* the next photo, and the card under the finger can
+                        // swap mid-animation. Returning `false` keeps the package
+                        // cursor at 0 and lets the queue itself be the cursor.
+                        //
+                        // Keep this callback synchronous: the provider mutates the
+                        // deck optimistically and CardSwiper resets its animation
+                        // right after we return, so awaiting the network here would
+                        // render a wrong/blank card while the request is in flight.
                         final swiped = review.assets[oldIdx];
+                        final notifier = ref.read(reviewProvider.notifier);
                         if (direction == CardSwiperDirection.left) {
-                          await ref.read(reviewProvider.notifier).trashCurrent();
+                          // `trashCurrent` rolls back and rethrows on API errors;
+                          // surface that to the user instead of dropping it.
+                          final messenger = ScaffoldMessenger.of(context);
+                          unawaited(() async {
+                            try {
+                              await notifier.trashCurrent();
+                            } catch (e) {
+                              messenger.showSnackBar(
+                                SnackBar(content: Text('Delete failed: $e')),
+                              );
+                            }
+                          }());
                         } else if (direction == CardSwiperDirection.right) {
-                          await ref.read(reviewProvider.notifier).keepCurrent();
+                          unawaited(notifier.keepCurrent());
                         } else {
                           return false;
                         }
@@ -625,7 +648,7 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
                             _maybePrefetch();
                           }
                         });
-                        return true;
+                        return false;
                       },
                       onUndo: (prevIdx, currIdx, dir) => true,
                       cardBuilder: (context, index, hPercent, vPercent) {
