@@ -170,7 +170,7 @@ func samplerFromEnv() sdktrace.Sampler {
 func buildResource() *resource.Resource {
 	res, err := resource.Merge(
 		resource.Default(),
-		resource.NewWithAttributes(semconv.SchemaURL,
+		resource.NewSchemaless(
 			semconv.ServiceName(serviceName()),
 			semconv.ServiceVersion(Version),
 		),
