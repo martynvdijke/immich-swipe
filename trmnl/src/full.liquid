@@ -1,7 +1,9 @@
 <div class="layout layout--col layout--stretch gap">
   {% if error %}
     <div class="item">
-      <span class="value value--medium">{{ error }}</span>
+      <span class="value value--small">Not connected</span>
+      <span class="label">Check the URL and API token in this plugin's settings.</span>
+      <span class="label label--small">{{ error | truncate: 90 }}</span>
     </div>
   {% else %}
     <div class="grid grid--cols-3">
@@ -45,7 +47,8 @@
     </div>
     {% endif %}
   {% endif %}
-  <div class="title_bar">
+
+</div>
+<div class="title_bar">
     <span class="title">Immich Swipe Stats</span>
   </div>
-</div>
