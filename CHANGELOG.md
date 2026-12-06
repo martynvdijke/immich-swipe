@@ -1,3 +1,13 @@
+## [1.19.22](https://github.com/martynvdijke/immich-swipe/compare/v1.19.21...v1.19.22) (2026-12-06)
+
+
+### Bug Fixes
+
+* **deps:** update all non-major dependencies ([d439977](https://github.com/martynvdijke/immich-swipe/commit/d439977c9fb763b230940aea1181d0187a25ef3a))
+* **mobile:** align swipe deck with the card being swiped ([ecd4f25](https://github.com/martynvdijke/immich-swipe/commit/ecd4f25ce2aad56e56b989bb32057391e3a0f0b9))
+* **telemetry:** merge resources without a schema URL ([f4f7096](https://github.com/martynvdijke/immich-swipe/commit/f4f7096c100f92a5de75a43dd3af8e749bdd94e0))
+* **trmnl:** correct layout primitives and error states ([7c53529](https://github.com/martynvdijke/immich-swipe/commit/7c535297801b916fa23084b5ff0d65c823ae7964))
+
 ## [1.19.21](https://github.com/martynvdijke/immich-swipe/compare/v1.19.20...v1.19.21) (2026-12-04)
 
 
