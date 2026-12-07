@@ -1,3 +1,10 @@
+# [1.20.0](https://github.com/martynvdijke/immich-swipe/compare/v1.19.22...v1.20.0) (2026-12-07)
+
+
+### Features
+
+* **notifications:** enable Firebase Cloud Messaging ([fb30761](https://github.com/martynvdijke/immich-swipe/commit/fb30761c12428f51933e379ac2521e41785af578))
+
 ## [1.19.22](https://github.com/martynvdijke/immich-swipe/compare/v1.19.21...v1.19.22) (2026-12-06)
 
 
