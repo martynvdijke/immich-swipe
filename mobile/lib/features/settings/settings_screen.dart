@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api_client.dart';
 import '../../state/providers.dart';
+import '../../state/push_provider.dart';
 import 'legal.dart';
 import 'legal_webview_screen.dart';
 
@@ -72,6 +73,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final session = ref.watch(sessionProvider).session;
+    final push = ref.watch(pushProvider);
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(title: const Text('Settings & account')),
@@ -152,6 +154,58 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               subtitle: 'Terms of service',
               onTap: () => _openLegal('Terms', '/terms'),
             ),
+            const SizedBox(height: 16),
+            _sectionLabel(context, 'Notifications'),
+            Card(
+              elevation: 0,
+              margin: const EdgeInsets.only(bottom: 8),
+              color: scheme.surfaceContainerHighest.withValues(alpha: 0.35),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: BorderSide(
+                  color: scheme.outlineVariant.withValues(alpha: 0.4),
+                ),
+              ),
+              child: SwitchListTile(
+                value: push.enabled,
+                onChanged: !push.available || push.busy
+                    ? null
+                    : (value) {
+                        final notifier = ref.read(pushProvider.notifier);
+                        if (value) {
+                          notifier.enable();
+                        } else {
+                          notifier.disable();
+                        }
+                      },
+                secondary: Icon(
+                  Icons.notifications_active_outlined,
+                  color: scheme.onSurface,
+                ),
+                title: const Text(
+                  'Push notifications',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                subtitle: Text(
+                  !push.available
+                      ? 'Not configured on this server'
+                      : push.busy
+                          ? 'Updating…'
+                          : push.enabled
+                              ? 'On for this device'
+                              : 'Off for this device',
+                ),
+              ),
+            ),
+            if (push.error != null)
+              Padding(
+                padding: const EdgeInsets.only(left: 4, bottom: 8),
+                child: Text(
+                  push.error!,
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: scheme.error),
+                ),
+              ),
             const SizedBox(height: 16),
             _sectionLabel(context, 'Account'),
             _tile(

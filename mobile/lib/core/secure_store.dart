@@ -14,6 +14,7 @@ class SecureStore {
   static const _kMode = 'mode';
   static const _kReviewedPrefix = 'reviewed_';
   static const _kSkipVideos = 'skipVideos';
+  static const _kNotificationsEnabled = 'notificationsEnabled';
 
   Future<void> saveSession({
     required String serverUrl,
@@ -102,5 +103,27 @@ class SecureStore {
 
   Future<void> writeSkipVideos(bool v) async {
     await _storage.write(key: _kSkipVideos, value: v ? 'true' : 'false');
+  }
+
+  /// The user's push-notification choice. Scoped to the device, not to an
+  /// account, because the Firebase token belongs to the installation.
+  Future<bool> readNotificationsEnabled() async {
+    try {
+      final v = await _storage.read(key: _kNotificationsEnabled);
+      return v == 'true';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> writeNotificationsEnabled(bool v) async {
+    try {
+      await _storage.write(
+        key: _kNotificationsEnabled,
+        value: v ? 'true' : 'false',
+      );
+    } catch (_) {
+      // A storage failure must not break enabling/disabling notifications.
+    }
   }
 }

@@ -515,6 +515,12 @@ type Server struct {
 	oauthMu      sync.Mutex
 	oauthPending map[string]oauthPending
 	oauthCodes   map[string]oauthCode
+
+	// Cached FCM OAuth2 access token (minted from the admin-configured
+	// service account). Guarded by pushMu.
+	pushMu         sync.Mutex
+	fcmToken       string
+	fcmTokenExpiry time.Time
 }
 
 func NewServer(cfg Config) *Server {
@@ -530,6 +536,9 @@ func NewServer(cfg Config) *Server {
 	s.session = NewSessionStore(cfg.SessionDBFile)
 	s.accounts = NewAccountStore(s.session.db, cfg.Users, cfg.ServerURL)
 	s.ensureDemoAccount()
+	// Push settings and device tokens share the same SQLite handle. Without a
+	// database push is unavailable rather than lost on restart.
+	ensurePushTables(s.session.db)
 	// Restore persisted stats on startup when a stats file is configured.
 	// On any file error we log a warning and continue with in-memory only.
 	if cfg.StatsFile != "" {
@@ -629,6 +638,23 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case path == "/api/otel-settings":
 		// Public: the mobile app reads the collector endpoint before login.
 		s.otelSettingsHandler(w, r)
+
+	case path == "/api/push/config":
+		// Public: only the Firebase client options, which are public by nature.
+		s.pushConfigHandler(w, r)
+
+	case path == "/api/push/devices":
+		s.authMiddleware(http.HandlerFunc(s.pushDevicesHandler)).ServeHTTP(w, r)
+
+	case path == "/api/admin/push":
+		if r.Method == http.MethodGet {
+			s.authMiddleware(http.HandlerFunc(s.pushSettingsGetHandler)).ServeHTTP(w, r)
+		} else {
+			s.authMiddleware(http.HandlerFunc(s.pushSettingsPutHandler)).ServeHTTP(w, r)
+		}
+
+	case path == "/api/admin/push/test":
+		s.authMiddleware(http.HandlerFunc(s.pushTestHandler)).ServeHTTP(w, r)
 
 	case path == "/api/trmnl/stats":
 		// Public Trmnl e-ink polling endpoint. Registered before the /api/

@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useEmailSettingsStore } from '@/stores/emailSettings'
+import { usePushSettingsStore } from '@/stores/pushSettings'
 import { useObservabilityStore } from '@/stores/observability'
 import { useUiStore } from '@/stores/ui'
 import { validateObservabilitySettings, type ObservabilitySettings } from '@/types/observability'
@@ -13,6 +14,7 @@ const store = useObservabilityStore()
 const uiStore = useUiStore()
 const authStore = useAuthStore()
 const emailStore = useEmailSettingsStore()
+const pushStore = usePushSettingsStore()
 const router = useRouter()
 
 // Local editable copy — only persisted on Save, so invalid input never
@@ -114,7 +116,7 @@ async function saveAccountEmail() {
 }
 
 // ── Email / SMTP ─────────────────────────────────────────────────────────
-onMounted(() => { if (authStore.isLoggedIn) emailStore.fetch() })
+onMounted(() => { if (authStore.isLoggedIn) { emailStore.fetch(); pushStore.fetch() } })
 const emailDraft = ref({ host: '', port: 0, user: '', pass: '', from: '', tls: 'starttls' })
 const emailError = ref('')
 const emailSaving = ref(false)
@@ -152,6 +154,67 @@ async function sendTestEmail() {
   } catch (e: unknown) {
     testEmailResult.value = e instanceof Error ? e.message : 'Failed'
   } finally { testEmailSending.value = false }
+}
+
+// ── Android push (FCM) ───────────────────────────────────────────────────
+// Runtime-configurable Firebase: the API key/app ID/sender/project reach the
+// Android app through GET /api/push/config, so no google-services.json ships
+// in the build. The service account is write-only.
+const pushDraft = ref({
+  enabled: false,
+  projectId: '',
+  firebaseApiKey: '',
+  firebaseAppId: '',
+  firebaseSenderId: '',
+  serviceAccountJson: '',
+  clearServiceAccount: false,
+})
+const pushError = ref('')
+const pushSaving = ref(false)
+const pushSaved = ref(false)
+const pushTestSending = ref(false)
+const pushTestResult = ref('')
+watch(() => pushStore.projectId, () => {
+  pushDraft.value.enabled = pushStore.enabled
+  pushDraft.value.projectId = pushStore.projectId
+  pushDraft.value.firebaseApiKey = pushStore.firebaseApiKey
+  pushDraft.value.firebaseAppId = pushStore.firebaseAppId
+  pushDraft.value.firebaseSenderId = pushStore.firebaseSenderId
+}, { immediate: true })
+async function savePushSettings() {
+  pushError.value = ''
+  if (pushDraft.value.enabled && !pushDraft.value.projectId.trim()) {
+    pushError.value = 'Project ID is required'; return
+  }
+  pushSaving.value = true
+  try {
+    await pushStore.save({
+      enabled: pushDraft.value.enabled,
+      projectId: pushDraft.value.projectId.trim(),
+      firebaseApiKey: pushDraft.value.firebaseApiKey.trim(),
+      firebaseAppId: pushDraft.value.firebaseAppId.trim(),
+      firebaseSenderId: pushDraft.value.firebaseSenderId.trim(),
+      serviceAccountJson: pushDraft.value.serviceAccountJson.trim(),
+      clearServiceAccount: pushDraft.value.clearServiceAccount,
+    })
+    pushDraft.value.serviceAccountJson = ''
+    pushDraft.value.clearServiceAccount = false
+    pushSaved.value = true
+    uiStore.toast('Push settings saved', 'success', 1500)
+    setTimeout(() => (pushSaved.value = false), 2000)
+  } catch (e: unknown) {
+    pushError.value = e instanceof Error ? e.message : 'Save failed'
+  } finally { pushSaving.value = false }
+}
+async function sendTestPush() {
+  pushTestResult.value = ''
+  pushTestSending.value = true
+  try {
+    const r = await pushStore.sendTest()
+    pushTestResult.value = `Sent to ${r.sent} device(s), ${r.failed} failed`
+  } catch (e: unknown) {
+    pushTestResult.value = e instanceof Error ? e.message : 'Failed'
+  } finally { pushTestSending.value = false }
 }
 
 // Keep draft in sync when the active settings change (e.g. re-login as
@@ -508,6 +571,48 @@ onBeforeUnmount(() => {
         </div>
         <p v-if="accountEmailError" class="text-xs text-red-500 mt-1">{{ accountEmailError }}</p>
         <span v-if="accountEmailSaved" class="text-xs text-green-600">Saved ✓</span>
+      </div>
+    </section>
+
+    <!-- Android push (FCM) -->
+    <section class="rounded-2xl shadow-lg border p-5 mb-6" :class="uiStore.isDarkMode ? 'bg-gray-900 border-gray-800' : 'bg-white border-gray-200'">
+      <h2 class="font-semibold" :class="uiStore.isDarkMode ? 'text-white' : 'text-gray-900'">Android push (FCM)</h2>
+      <p class="text-xs mt-0.5 mb-4" :class="uiStore.isDarkMode ? 'text-gray-400' : 'text-gray-500'">
+        Firebase Cloud Messaging for the Android app. Client options are served at runtime,
+        so no <code>google-services.json</code> is needed in the app build.
+      </p>
+      <div v-if="!pushStore.databaseConfigured" class="text-xs text-amber-600 mb-3">
+        Push needs a database. Set <code>IMMICH_SESSIONS_DB</code> and restart the server.
+      </div>
+      <div v-if="pushStore.error" class="text-xs text-red-500 mb-2">Could not load push settings ({{ pushStore.error }}).</div>
+      <label class="flex items-center gap-2 mb-3 text-sm">
+        <input v-model="pushDraft.enabled" type="checkbox" data-testid="push-enabled" />
+        <span>Enable push notifications</span>
+      </label>
+      <div class="space-y-3">
+        <div><label class="block text-sm mb-1">Firebase project ID</label><input v-model="pushDraft.projectId" data-testid="push-project-id" class="w-full px-3 py-2 rounded-lg border text-sm" /></div>
+        <div><label class="block text-sm mb-1">Firebase API key</label><input v-model="pushDraft.firebaseApiKey" data-testid="push-api-key" class="w-full px-3 py-2 rounded-lg border text-sm" /></div>
+        <div><label class="block text-sm mb-1">Firebase app ID</label><input v-model="pushDraft.firebaseAppId" data-testid="push-app-id" class="w-full px-3 py-2 rounded-lg border text-sm" /></div>
+        <div><label class="block text-sm mb-1">Firebase messaging sender ID</label><input v-model="pushDraft.firebaseSenderId" data-testid="push-sender-id" class="w-full px-3 py-2 rounded-lg border text-sm" /></div>
+        <div>
+          <label class="block text-sm mb-1">
+            Service account JSON <span v-if="pushStore.hasServiceAccount" class="opacity-60">(saved — leave blank to keep)</span>
+          </label>
+          <textarea v-model="pushDraft.serviceAccountJson" rows="4" data-testid="push-service-account" class="w-full px-3 py-2 rounded-lg border text-sm font-mono" placeholder="Paste the service-account JSON. It is never rendered back."></textarea>
+        </div>
+        <label v-if="pushStore.hasServiceAccount" class="flex items-center gap-2 text-sm">
+          <input v-model="pushDraft.clearServiceAccount" type="checkbox" data-testid="push-clear-service-account" />
+          <span>Clear the stored service account</span>
+        </label>
+      </div>
+      <p v-if="pushError" class="text-xs text-red-500 mt-2">{{ pushError }}</p>
+      <div class="flex items-center gap-3 mt-4">
+        <button type="button" data-testid="push-save-btn" @click="savePushSettings" :disabled="pushSaving || !pushStore.databaseConfigured" class="px-4 py-2 rounded-full text-sm font-medium border bg-indigo-600 text-white disabled:opacity-40">Save push settings</button>
+        <span v-if="pushSaved" class="text-sm text-green-600">Saved ✓</span>
+      </div>
+      <div class="mt-4 flex items-center gap-3">
+        <button type="button" data-testid="push-test-btn" @click="sendTestPush" :disabled="pushTestSending || !pushStore.configured" class="px-4 py-2 rounded-full text-sm border disabled:opacity-40">Send test notification</button>
+        <span v-if="pushTestResult" class="text-xs">{{ pushTestResult }}</span>
       </div>
     </section>
 

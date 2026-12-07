@@ -145,6 +145,11 @@ func (s *Server) deleteAccountHandler(w http.ResponseWriter, r *http.Request) {
 	deletedSessions := s.session.DeleteAllFor(session.ServerURL, session.UserName)
 	s.accounts.Delete(session.ServerURL, session.UserName)
 	s.stats.Remove(session.ServerURL, session.UserName)
+	// Push tokens are installation credentials that were tied to this account;
+	// drop them so the device stops receiving that account's notifications.
+	if err := s.deletePushDevicesFor(r.Context(), session.ServerURL, session.UserName); err != nil {
+		log.Printf("Warning: cannot delete push devices for %s…: %v", session.UserName, err)
+	}
 	s.clearSessionCookie(w, r)
 	logAccountDeletion(session)
 

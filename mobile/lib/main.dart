@@ -1,18 +1,30 @@
 import 'dart:async';
 
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/app_config.dart';
+import 'core/push_service.dart';
 import 'core/secure_store.dart';
 import 'src/telemetry/telemetry.dart';
 import 'state/providers.dart';
+import 'state/push_provider.dart';
 import 'features/auth/login_screen.dart';
 import 'features/review/review_screen.dart';
 import 'theme/app_theme.dart';
 
+/// Root messenger so a foreground push can be shown as a SnackBar even though
+/// the listener has no Scaffold of its own.
+final GlobalKey<ScaffoldMessengerState> _pushMessengerKey =
+    GlobalKey<ScaffoldMessengerState>();
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Registered before the app starts so a data message that wakes the
+  // background isolate finds a handler. The handler only logs; the tray draws
+  // notification messages by itself.
+  FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
   WidgetsBinding.instance.addObserver(_TelemetryLifecycleObserver());
   runApp(
     ProviderScope(
@@ -82,14 +94,64 @@ class MyApp extends ConsumerWidget {
     final sessState = ref.watch(sessionProvider);
     final session = sessState.session;
     final needsKey = sessState.needsApiKey;
+    // Keeps the push service alive and lets it restore Firebase after login.
+    ref.watch(pushProvider);
     return MaterialApp(
       title: 'Immich Swipe',
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
       themeMode: ThemeMode.dark,
+      scaffoldMessengerKey: _pushMessengerKey,
+      builder: (context, child) => _PushForegroundBanner(
+        child: child ?? const SizedBox.shrink(),
+      ),
       home: session == null || needsKey
           ? const LoginScreen()
           : const ReviewScreen(),
     );
   }
+}
+
+/// Shows a foreground push as a SnackBar. Background/terminated notifications
+/// are drawn by the Android system tray instead.
+class _PushForegroundBanner extends ConsumerStatefulWidget {
+  const _PushForegroundBanner({required this.child});
+
+  final Widget child;
+
+  @override
+  ConsumerState<_PushForegroundBanner> createState() =>
+      _PushForegroundBannerState();
+}
+
+class _PushForegroundBannerState extends ConsumerState<_PushForegroundBanner> {
+  StreamSubscription<PushMessage>? _sub;
+
+  @override
+  void initState() {
+    super.initState();
+    _sub = ref.read(pushProvider.notifier).foreground.listen((message) {
+      final messenger = _pushMessengerKey.currentState;
+      if (messenger == null || message.body.isEmpty) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            message.title.isEmpty
+                ? message.body
+                : '${message.title}: ${message.body}',
+          ),
+          duration: const Duration(seconds: 4),
+        ),
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

@@ -41,6 +41,10 @@ dependencies:
   video_player: ^2.14.1
   flutter_secure_storage: ^11.2.0
   webview_flutter: ^4.14.1
+  # Firebase Cloud Messaging. Initialised with runtime options fetched from the
+  # backend, so the app ships without a google-services.json.
+  firebase_core: ^5.1.0
+  firebase_messaging: ^17.0.1
   # OpenTelemetry SDK (traces + metrics + logs) with OTLP/HTTP export.
   dartastic_opentelemetry: 1.1.0-beta.17
 
