@@ -15,6 +15,17 @@ class AuthRepository {
     }
   }
 
+  /// Cheap authenticated probe (`GET /auth/session`) used to validate a
+  /// restored token without touching Immich. Throws [AppException] with the
+  /// backend status (401 = session gone, 428 = API key required).
+  Future<void> sessionInfo() async {
+    try {
+      await _dio.get('/auth/session');
+    } on DioException catch (e) {
+      throw ApiClient.mapError(e);
+    }
+  }
+
   Future<LoginResult> login({
     required String userName,
     required String password,

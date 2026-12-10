@@ -53,6 +53,9 @@ All swipe-session calls are relative to `<serverUrl>/api` with header `Authoriza
 - `GET /api/auth/config` -> `{oauthEnabled,oauthButtonText}`
 - `POST /api/auth/oauth/start` `{serverUrl?}` -> `{url,state}` ; `POST /api/auth/oauth/finish` `{code}` -> session.
 - `POST /api/auth/logout`
+- `GET /api/auth/session` -> session payload; cheap probe used to validate a
+  restored token in the background (401 = session gone, 428 = API key missing).
+  Network failures never sign the user out.
 - `GET /api/users/me` (connection check)
 - `POST /api/search/metadata` `{take,size,skip,order,assetType,type}` -> `{assets:{total,count,items,nextPage}}`
 - `POST /api/search/random` `{size,type?}` -> `ImmichAsset[]`
@@ -133,6 +136,12 @@ responses, and with/without `Content-Range`, and is not caused by this app's req
 - `applicationId` / package `xyz.vandijke.immich_swipe`
 - `android:label` = `Immich Swipe`
 - `INTERNET` permission in `AndroidManifest.xml`
+- `android:allowBackup="false"` and `android:fullBackupContent="false"`: Android
+  auto-backup would restore the encrypted-preference *file* without the Keystore
+  key, so every restored install failed to decrypt the session. Backup is
+  therefore disabled; if `flutter_secure_storage` still cannot read the stored
+  session (Keystore reset, migrated device), the app clears the orphaned keys and
+  shows the login screen instead of crashing.
 - Launcher icon mirrors the web favicon (`public/favicon.svg`): indigo/violet
   gradient (#4f46e5 → #7c3aed), white photo frame, lavender mountains and a
   yellow sun. Adaptive icon (`mipmap-anydpi-v26/`) with gradient background,

@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:dio/dio.dart';
@@ -83,28 +86,70 @@ class SessionNotifier extends StateNotifier<SessionState> {
       ref.read(authDioFactoryProvider)(serverUrl, token);
 
   Future<void> _restore() async {
-    final s = await ref.read(secureStoreProvider).readSession();
+    final store = ref.read(secureStoreProvider);
+    Map<String, String?> s;
+    try {
+      s = await store.readSession();
+    } catch (e) {
+      // The Keystore entry could not be read/decrypted — typically after an
+      // Android backup restored SharedPreferences without the Keystore key, or
+      // after a Keystore reset. Drop the unreadable keys so the app falls back
+      // to the login screen instead of crashing or hanging on a blank screen.
+      Telemetry.countError('secure_store_restore_failed');
+      if (kDebugMode) debugPrint('Session restore failed: $e');
+      try {
+        await store.clearSession();
+      } catch (_) {
+        // Nothing else to do; the next successful login overwrites the keys.
+      }
+      if (!mounted) return;
+      state = SessionState(oauthConfig: state.oauthConfig);
+      return;
+    }
     if (!mounted) return;
     final url = s['serverUrl'];
     final token = s['token'];
     final user = s['userName'];
     final mode = s['mode'];
     if (url != null && token != null && user != null) {
+      final sess = SessionInfo(
+        serverUrl: url,
+        token: token,
+        userName: user,
+        mode: mode ?? 'apiKey',
+      );
       state = SessionState(
-        session: SessionInfo(
-          serverUrl: url,
-          token: token,
-          userName: user,
-          mode: mode ?? 'apiKey',
-        ),
+        session: sess,
         oauthConfig: state.oauthConfig,
         configError: state.configError,
         configChecked: state.configChecked,
       );
+      // Validate in the background so an offline start still reaches the deck;
+      // only a definite 401/428 signs the user out (see _validateRestoredSession).
+      unawaited(_validateRestoredSession(sess));
       await fetchConfig();
     }
     // No restored session: leave oauthConfig null. Never probe a default/loopback
     // address on a fresh install.
+  }
+
+  /// Best-effort check of a restored session against `GET /auth/session`.
+  ///
+  /// Only a definite 401 (session gone) or 428 (API key required) changes the
+  /// app state; network/TLS/timeout failures never sign the user out, so a
+  /// transient outage cannot force a re-login.
+  Future<void> _validateRestoredSession(SessionInfo sess) async {
+    try {
+      final repo = AuthRepository(_dioFor(sess.serverUrl, sess.token));
+      await repo.sessionInfo();
+    } on AppException catch (e) {
+      if (!mounted) return;
+      if (e.statusCode == 401 || e.statusCode == 428) {
+        await handleAuthError(e);
+      }
+    } catch (_) {
+      // Never let validation break an otherwise working restored session.
+    }
   }
 
   Future<void> fetchConfig() async {
