@@ -1,3 +1,10 @@
+## [1.20.1](https://github.com/martynvdijke/immich-swipe/compare/v1.20.0...v1.20.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **auth:** keep login across restarts and offline starts ([cae2b25](https://github.com/martynvdijke/immich-swipe/commit/cae2b25b854edb9a03519db2a2ad237d16ddd614))
+
 # [1.20.0](https://github.com/martynvdijke/immich-swipe/compare/v1.19.22...v1.20.0) (2026-12-07)
 
 
