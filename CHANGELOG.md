@@ -1,3 +1,10 @@
+## [1.20.3](https://github.com/martynvdijke/immich-swipe/compare/v1.20.2...v1.20.3) (2026-12-11)
+
+
+### Bug Fixes
+
+* **play-store:** fail the release when the Play upload fails ([e3a9125](https://github.com/martynvdijke/immich-swipe/commit/e3a9125d661c13f058510f271286da4b325364e0))
+
 ## [1.20.2](https://github.com/martynvdijke/immich-swipe/compare/v1.20.1...v1.20.2) (2026-12-10)
 
 ## [1.20.1](https://github.com/martynvdijke/immich-swipe/compare/v1.20.0...v1.20.1) (2026-12-10)
