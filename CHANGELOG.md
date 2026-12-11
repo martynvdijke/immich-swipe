@@ -1,3 +1,10 @@
+## [1.20.4](https://github.com/martynvdijke/immich-swipe/compare/v1.20.3...v1.20.4) (2026-12-11)
+
+
+### Bug Fixes
+
+* **play-store:** use the tracks input and publish to the closed testing track ([a965403](https://github.com/martynvdijke/immich-swipe/commit/a96540335cf7ad833d1333ccf7b63a0c2c6abed5))
+
 ## [1.20.3](https://github.com/martynvdijke/immich-swipe/compare/v1.20.2...v1.20.3) (2026-12-11)
 
 
