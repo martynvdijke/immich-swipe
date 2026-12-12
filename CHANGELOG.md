@@ -1,3 +1,10 @@
+# [1.21.0](https://github.com/martynvdijke/immich-swipe/compare/v1.20.4...v1.21.0) (2026-12-12)
+
+
+### Features
+
+* **app:** show the app version in settings ([1b83006](https://github.com/martynvdijke/immich-swipe/commit/1b83006425aa9b6c2c4b0634fcfed40cf84d93ce))
+
 ## [1.20.4](https://github.com/martynvdijke/immich-swipe/compare/v1.20.3...v1.20.4) (2026-12-11)
 
 
