@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/api_client.dart';
 import '../../state/providers.dart';
 import '../../state/push_provider.dart';
+import 'app_version_label.dart';
 import 'legal.dart';
 import 'legal_webview_screen.dart';
 
@@ -236,6 +237,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               style: Theme.of(context).textTheme.bodySmall
                   ?.copyWith(color: scheme.onSurfaceVariant, fontSize: 11),
             ),
+            const SizedBox(height: 24),
+            const AppVersionLabel(),
           ],
         ),
       ),
