@@ -1,3 +1,10 @@
+## [1.21.2](https://github.com/martynvdijke/immich-swipe/compare/v1.21.1...v1.21.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **trmnl:** overflow event lists / portrait user grid ([c0b77bf](https://github.com/martynvdijke/immich-swipe/commit/c0b77bff07ed79dccc32945b4012bf5246960248))
+
 ## [1.21.1](https://github.com/martynvdijke/immich-swipe/compare/v1.21.0...v1.21.1) (2026-12-14)
 
 
