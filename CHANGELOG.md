@@ -1,3 +1,5 @@
+## [1.21.3](https://github.com/martynvdijke/immich-swipe/compare/v1.21.2...v1.21.3) (2026-12-14)
+
 ## [1.21.2](https://github.com/martynvdijke/immich-swipe/compare/v1.21.1...v1.21.2) (2026-12-14)
 
 
