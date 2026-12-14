@@ -1,3 +1,10 @@
+## [1.21.1](https://github.com/martynvdijke/immich-swipe/compare/v1.21.0...v1.21.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **trmnl:** overflow user lists, X sizes and quadrant detail line ([9630cd3](https://github.com/martynvdijke/immich-swipe/commit/9630cd310f93bd807684ec0cc2f37162ba255232))
+
 # [1.21.0](https://github.com/martynvdijke/immich-swipe/compare/v1.20.4...v1.21.0) (2026-12-12)
 
 
