@@ -2,29 +2,33 @@
   <div class="col col--start gap">
     <div class="item">
       <div class="content">
-        <span class="label">Kept</span>
-        <span class="value value--medium">{{ keptCount }}</span>
+        <span class="label lg:label--large">Kept</span>
+        <span class="value value--large lg:value--xxlarge">{{ keptCount }}</span>
       </div>
     </div>
     <div class="item">
       <div class="content">
-        <span class="label">Deleted</span>
-        <span class="value value--medium">{{ deletedCount }}</span>
+        <span class="label lg:label--large">Deleted</span>
+        <span class="value value--large lg:value--xxlarge">{{ deletedCount }}</span>
       </div>
     </div>
     <div class="item">
       <div class="content">
-        <span class="label">Total: {{ totalCount }}</span>
+        <span class="label lg:label--large">Total: {{ totalCount }}</span>
       </div>
     </div>
     {% if users.size > 1 %}
-      {% for user in users %}
-      <div class="item">
-        <div class="content">
-          <span class="value value--small">{{ user.userName }}: {{ user.keptCount }} / {{ user.deletedCount }}</span>
+      <div class="columns grow h--min-0" data-overflow-max-cols="1" data-overflow-counter="true">
+        <div class="column">
+          {% for user in users %}
+          <div class="item">
+            <div class="content">
+              <span class="value value--small lg:value--base">{{ user.userName }}: {{ user.keptCount }} / {{ user.deletedCount }}</span>
+            </div>
+          </div>
+          {% endfor %}
         </div>
       </div>
-      {% endfor %}
     {% endif %}
   </div>
 </div>

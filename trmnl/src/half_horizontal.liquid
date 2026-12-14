@@ -2,36 +2,40 @@
   <div class="column">
     <div class="item">
       <div class="content">
-        <span class="label">Kept</span>
-        <span class="value value--large">{{ keptCount }}</span>
+        <span class="label lg:label--large">Kept</span>
+        <span class="value value--large lg:value--xlarge">{{ keptCount }}</span>
       </div>
     </div>
     <div class="item">
       <div class="content">
-        <span class="label">Deleted</span>
-        <span class="value value--large">{{ deletedCount }}</span>
+        <span class="label lg:label--large">Deleted</span>
+        <span class="value value--large lg:value--xlarge">{{ deletedCount }}</span>
       </div>
     </div>
   </div>
   <div class="column">
     <div class="item">
       <div class="content">
-        <span class="label">Total</span>
-        <span class="value value--medium">{{ totalCount }}</span>
+        <span class="label lg:label--large">Total</span>
+        <span class="value value--large lg:value--xlarge">{{ totalCount }}</span>
       </div>
     </div>
     {% if users.size > 1 %}
-      {% for user in users %}
-      <div class="item">
-        <div class="content">
-          <span class="value value--small">{{ user.userName }}: {{ user.keptCount }} / {{ user.deletedCount }}</span>
+      <div class="columns" data-overflow-max-cols="1" data-overflow-counter="true">
+        <div class="column">
+          {% for user in users %}
+          <div class="item">
+            <div class="content">
+              <span class="label lg:label--large" data-clamp="1">{{ user.userName }}: {{ user.keptCount }} / {{ user.deletedCount }}</span>
+            </div>
+          </div>
+          {% endfor %}
         </div>
       </div>
-      {% endfor %}
     {% else %}
     <div class="item">
       <div class="content">
-        <span class="label">{{ updatedAt | date: "%b %d, %H:%M" }}</span>
+        <span class="label lg:label--large">{{ updatedAt | date: "%b %d, %H:%M" }}</span>
       </div>
     </div>
     {% endif %}

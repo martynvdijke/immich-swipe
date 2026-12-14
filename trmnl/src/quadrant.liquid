@@ -2,13 +2,18 @@
   <div class="grid grid--cols-1">
     <div class="item">
       <div class="content">
-        <span class="label">Kept {{ keptCount }} · Deleted {{ deletedCount }}</span>
+        <span class="label lg:label--large">Kept {{ keptCount }} · Deleted {{ deletedCount }}</span>
       </div>
     </div>
     <div class="item">
       <div class="content">
-        <span class="value value--medium">{{ totalCount }}</span>
-        <span class="label">photos swiped</span>
+        <span class="value value--xlarge lg:value--xxlarge">{{ totalCount }}</span>
+        <span class="label lg:label--large">photos swiped</span>
+      </div>
+    </div>
+    <div class="item hidden lg:flex">
+      <div class="content">
+        <span class="label lg:label--large">{% if users.size > 1 %}{{ users.size }} users · {% endif %}updated {{ updatedAt | date: "%b %d, %H:%M" }}</span>
       </div>
     </div>
   </div>

@@ -9,20 +9,20 @@
     <div class="grid grid--cols-3">
       <div class="item">
         <div class="content">
-          <span class="label">Kept</span>
-          <span class="value value--large">{{ keptCount }}</span>
+          <span class="label lg:label--large">Kept</span>
+          <span class="value value--large lg:value--xlarge">{{ keptCount }}</span>
         </div>
       </div>
       <div class="item">
         <div class="content">
-          <span class="label">Deleted</span>
-          <span class="value value--large">{{ deletedCount }}</span>
+          <span class="label lg:label--large">Deleted</span>
+          <span class="value value--large lg:value--xlarge">{{ deletedCount }}</span>
         </div>
       </div>
       <div class="item">
         <div class="content">
-          <span class="label">Total</span>
-          <span class="value value--large">{{ totalCount }}</span>
+          <span class="label lg:label--large">Total</span>
+          <span class="value value--large lg:value--xlarge">{{ totalCount }}</span>
         </div>
       </div>
     </div>
@@ -32,8 +32,8 @@
       {% for user in users %}
       <div class="item">
         <div class="content">
-          <span class="label">{{ user.userName }}</span>
-          <span class="value value--small">{{ user.keptCount }} kept · {{ user.deletedCount }} deleted</span>
+          <span class="label lg:label--large">{{ user.userName }}</span>
+          <span class="value value--small lg:value--base">{{ user.keptCount }} kept · {{ user.deletedCount }} deleted</span>
         </div>
       </div>
       {% endfor %}
@@ -41,8 +41,8 @@
     {% else %}
     <div class="item">
       <div class="content">
-        <span class="label">Last updated</span>
-        <span class="value value--small">{{ updatedAt | date: "%b %d, %H:%M" }}</span>
+        <span class="label lg:label--large">Last updated</span>
+        <span class="value value--small lg:value--base">{{ updatedAt | date: "%b %d, %H:%M" }}</span>
       </div>
     </div>
     {% endif %}
