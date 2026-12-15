@@ -1,19 +1,20 @@
-<div class="columns">
-  <div class="column">
+<div class="layout">
+<div class="columns h--full">
+  <div class="column h--full">
     <div class="item">
       <div class="content">
         <span class="label lg:label--large">Kept</span>
-        <span class="value value--large lg:value--xlarge">{{ keptCount }}</span>
+        <span class="value lg:value--xlarge">{{ keptCount }}</span>
       </div>
     </div>
     <div class="item">
       <div class="content">
         <span class="label lg:label--large">Deleted</span>
-        <span class="value value--large lg:value--xlarge">{{ deletedCount }}</span>
+        <span class="value lg:value--xlarge">{{ deletedCount }}</span>
       </div>
     </div>
   </div>
-  <div class="column">
+  <div class="column h--full">
     <div class="item">
       <div class="content">
         <span class="label lg:label--large">Total</span>
@@ -21,7 +22,7 @@
       </div>
     </div>
     {% if users.size > 1 %}
-      <div class="columns" data-overflow-max-cols="1" data-overflow-counter="true">
+      <div class="columns grow h--min-0" data-overflow-max-cols="1" data-overflow-counter="true">
         <div class="column">
           {% for user in users %}
           <div class="item">
@@ -40,6 +41,7 @@
     </div>
     {% endif %}
   </div>
+</div>
 </div>
 <div class="title_bar">
   <span class="title">Immich Swipe Stats</span>
