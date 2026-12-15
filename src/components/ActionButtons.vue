@@ -5,6 +5,7 @@ const uiStore = useUiStore()
 
 defineProps<{
   canUndo: boolean
+  disabled?: boolean
   isAlbumDragActive?: boolean
   isFavorite?: boolean
 }>()
@@ -33,12 +34,13 @@ function handleAlbumDrop(e: DragEvent) {
       @dragover.prevent
       @dragenter.prevent
       @drop="handleAlbumDrop"
-      class="w-12 h-12 sm:w-16 sm:h-16 rounded-full flex items-center justify-center transition-all active:scale-90 shadow-lg"
+      class="w-12 h-12 sm:w-16 sm:h-16 rounded-full flex items-center justify-center transition-all active:scale-90 shadow-lg disabled:opacity-40 disabled:cursor-not-allowed"
       :class="[
         uiStore.isDarkMode
           ? ['bg-gray-800 hover:bg-blue-600 text-white', isAlbumDragActive ? 'ring-4 ring-blue-500' : '']
           : ['bg-white hover:bg-blue-500 hover:text-white text-blue-600 border border-blue-200', isAlbumDragActive ? 'ring-4 ring-blue-400' : '']
       ]"
+      :disabled="disabled"
       aria-label="Add to album"
       title="Add to album"
     >
@@ -50,12 +52,13 @@ function handleAlbumDrop(e: DragEvent) {
     <!-- Delete -->
     <button
       @click="emit('delete')"
-      class="w-12 h-12 sm:w-16 sm:h-16 rounded-full flex items-center justify-center transition-all active:scale-90 shadow-lg"
+      class="w-12 h-12 sm:w-16 sm:h-16 rounded-full flex items-center justify-center transition-all active:scale-90 shadow-lg disabled:opacity-40 disabled:cursor-not-allowed"
       :class="[
         uiStore.isDarkMode
           ? 'bg-gray-800 hover:bg-red-600 text-white'
           : 'bg-white hover:bg-red-500 hover:text-white text-red-500 border border-red-200'
       ]"
+      :disabled="disabled"
       aria-label="Delete photo"
     >
       <svg class="w-6 h-6 sm:w-8 sm:h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -66,7 +69,7 @@ function handleAlbumDrop(e: DragEvent) {
     <!-- Favorite -->
     <button
       @click="emit('toggleFavorite')"
-      class="w-12 h-12 sm:w-16 sm:h-16 rounded-full flex items-center justify-center transition-all active:scale-90 shadow-lg"
+      class="w-12 h-12 sm:w-16 sm:h-16 rounded-full flex items-center justify-center transition-all active:scale-90 shadow-lg disabled:opacity-40 disabled:cursor-not-allowed"
       :class="[
         uiStore.isDarkMode
           ? (isFavorite
@@ -76,6 +79,7 @@ function handleAlbumDrop(e: DragEvent) {
               ? 'bg-amber-500 text-white border border-amber-400'
               : 'bg-white hover:bg-amber-500 hover:text-white text-amber-600 border border-amber-200')
       ]"
+      :disabled="disabled"
       aria-label="Toggle favorite"
       :aria-pressed="isFavorite ? 'true' : 'false'"
       :title="isFavorite ? 'Remove from favorites' : 'Add to favorites'"
@@ -98,12 +102,13 @@ function handleAlbumDrop(e: DragEvent) {
     <!-- Skip -->
     <button
       @click="emit('skip')"
-      class="w-12 h-12 sm:w-16 sm:h-16 rounded-full flex items-center justify-center transition-all active:scale-90 shadow-lg"
+      class="w-12 h-12 sm:w-16 sm:h-16 rounded-full flex items-center justify-center transition-all active:scale-90 shadow-lg disabled:opacity-40 disabled:cursor-not-allowed"
       :class="[
         uiStore.isDarkMode
           ? 'bg-gray-800 hover:bg-gray-600 text-white'
           : 'bg-white hover:bg-gray-500 hover:text-white text-gray-500 border border-gray-200'
       ]"
+      :disabled="disabled"
       aria-label="Skip photo"
       title="Skip (won't show again)"
     >
@@ -115,12 +120,13 @@ function handleAlbumDrop(e: DragEvent) {
     <!-- Keep -->
     <button
       @click="emit('keep')"
-      class="w-12 h-12 sm:w-16 sm:h-16 rounded-full flex items-center justify-center transition-all active:scale-90 shadow-lg"
+      class="w-12 h-12 sm:w-16 sm:h-16 rounded-full flex items-center justify-center transition-all active:scale-90 shadow-lg disabled:opacity-40 disabled:cursor-not-allowed"
       :class="[
         uiStore.isDarkMode
           ? 'bg-gray-800 hover:bg-green-600 text-white'
           : 'bg-white hover:bg-green-500 hover:text-white text-green-500 border border-green-200'
       ]"
+      :disabled="disabled"
       aria-label="Keep photo"
     >
       <svg class="w-6 h-6 sm:w-8 sm:h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">

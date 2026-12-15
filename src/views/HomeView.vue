@@ -50,6 +50,7 @@ const people = ref<ImmichPerson[]>([])
 // Full-resolution detail overlay (tap on card / Z key). While open, review
 // actions and hotkeys are suppressed.
 const isDetailOpen = ref(false)
+const mediaReady = ref(false)
 const swipeCardRef = ref<InstanceType<typeof SwipeCard> | null>(null)
 const currentVideoSrc = computed(() => swipeCardRef.value?.videoBlobUrl ?? null)
 
@@ -118,6 +119,9 @@ function handleKeydown(e: KeyboardEvent) {
     return
   }
 
+  // Review shortcuts stay locked until the current asset's media has loaded.
+  if (!mediaReady.value) return
+
   if (e.key === 'ArrowRight') {
     e.preventDefault()
     keepPhoto()
@@ -145,6 +149,10 @@ function handleKeydown(e: KeyboardEvent) {
     const album = albums.value.find((item) => item.id === albumId)
     keepPhotoToAlbum(album || { id: albumId, albumName: `Album ${e.key}` })
   }
+}
+
+function handleMediaStatus(ready: boolean) {
+  mediaReady.value = ready
 }
 
 function shouldIgnoreHotkeys(): boolean {
@@ -277,6 +285,14 @@ watch(
   }
 )
 
+// A newly shown asset must finish loading its media before review actions unlock.
+watch(
+  () => currentAsset.value?.id,
+  () => {
+    mediaReady.value = false
+  }
+)
+
 // Account switch (multi-person sessions): reload the feed for the newly
 // active person. Per-user stores reload via their own identity watchers.
 watch(
@@ -358,6 +374,7 @@ onUnmounted(() => {
               @keep="keepPhoto"
               @delete="deletePhoto"
               @inspect="isDetailOpen = true"
+              @media-status="handleMediaStatus"
             />
           </div>
 
@@ -377,6 +394,7 @@ onUnmounted(() => {
             v-if="currentAsset"
             class="-mx-4 sm:mx-0"
             :can-undo="canUndo"
+            :disabled="!mediaReady"
             :is-favorite="currentAsset?.isFavorite ?? false"
             @keep="keepPhoto"
             @delete="deletePhoto"
@@ -394,8 +412,8 @@ onUnmounted(() => {
             <!-- Mobile -->
             <div class="sm:hidden flex gap-x-2">
               <span class="px-3 py-1 rounded-full text-xs font-medium border transition-colors border-green-700 text-green-600 bg-green-300">
-                RIGHT 
-                
+                RIGHT
+
               </span>
               <div
                 class="w-px h-6"
@@ -416,7 +434,7 @@ onUnmounted(() => {
                 :class="uiStore.isDarkMode ? 'bg-gray-700' : 'bg-gray-300'"
               ></div>
               <span class="flex gap-x-2 px-3 py-1 rounded-full text-xs font-medium border transition-colors border-green-700 bg-green-300 text-green-600">
-                RIGHT 
+                RIGHT
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
               </span>
             </div>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useFocusTrap } from '@/composables/useFocusTrap'
 import type { ImmichPerson } from '@/types/immich'
 
 const props = defineProps<{
@@ -15,6 +16,9 @@ const emit = defineEmits<{
   select: [personId: string]
   clear: []
 }>()
+
+const personDialogRef = ref<HTMLElement | null>(null)
+useFocusTrap(personDialogRef, () => props.open)
 
 const touchStart = ref<{ x: number; y: number } | null>(null)
 const touchDelta = ref({ x: 0, y: 0 })
@@ -69,7 +73,12 @@ function handleTouchEnd() {
       <transition name="sheet">
         <div
           v-if="open"
-          class="w-full max-w-3xl bg-white dark:bg-gray-900 rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[95vh] max-h-[95dvh] min-h-[85vh] min-h-[85dvh] sm:max-h-none sm:min-h-0"
+          ref="personDialogRef"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="person-picker-title"
+          tabindex="-1"
+          class="w-full max-w-3xl bg-white dark:bg-gray-900 rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[95vh] max-h-[95dvh] min-h-[85vh] min-h-[85dvh] sm:max-h-none sm:min-h-0 focus:outline-none"
           @click.stop
         >
           <div
@@ -79,8 +88,8 @@ function handleTouchEnd() {
             @touchend="handleTouchEnd"
           >
             <div class="flex flex-col leading-tight">
-              <p class="text-sm text-gray-500 dark:text-gray-400">Review person</p>
-              <h2 class="text-xl font-semibold text-gray-900 dark:text-gray-50">People</h2>
+              <p class="text-sm text-gray-500 dark:text-gray-400">People in photos</p>
+              <h2 id="person-picker-title" class="text-xl font-semibold text-gray-900 dark:text-gray-50">People</h2>
             </div>
           </div>
 

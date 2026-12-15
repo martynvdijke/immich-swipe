@@ -5,6 +5,7 @@ import { RouterLink, useRouter } from 'vue-router'
 import { usePreferencesStore } from '@/stores/preferences'
 import { useReviewedStore } from '@/stores/reviewed'
 import { computed, ref } from 'vue'
+import { useFocusTrap } from '@/composables/useFocusTrap'
 
 const props = defineProps<{
   /** Human-readable label of the active review scope; empty = library feed. */
@@ -27,6 +28,9 @@ const reviewedStore = useReviewedStore()
 const router = useRouter()
 const showResetModal = ref(false)
 const personMenuOpen = ref(false)
+const resetModalRef = ref<HTMLElement | null>(null)
+
+useFocusTrap(resetModalRef, () => showResetModal.value)
 
 const hasActiveScope = computed(() => props.scopeLabel != null && props.scopeLabel.length > 0)
 const hasActivePerson = computed(() => props.personLabel != null && props.personLabel.length > 0)
@@ -94,8 +98,8 @@ function confirmResetReviewed() {
 </script>
 
 <template>
-  <header class="flex items-center justify-between px-4 py-3 max-w-4xl mx-auto">
-    <div class="flex items-center gap-3">
+  <header class="px-4 py-3 max-w-4xl mx-auto w-full">
+    <div class="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0">
       <!-- Title -->
       <h1 class="text-xl font-bold sm:inline hidden"
           :class="uiStore.isDarkMode ? 'text-white' : 'text-gray-900'">
@@ -109,10 +113,13 @@ function confirmResetReviewed() {
           :class="uiStore.isDarkMode ? 'bg-indigo-900 text-indigo-200' : 'bg-indigo-100 text-indigo-700'"
           :aria-expanded="personMenuOpen"
           aria-haspopup="menu"
-          aria-label="Switch person"
-          title="Switch person"
+          aria-label="Account menu"
+          title="Account"
         >
-          <span v-if="authStore.currentUserName">{{ authStore.currentUserName }}</span>
+          <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5.121 17.804A13.937 13.937 0 0112 16c2.5 0 4.847.655 6.879 1.804M15 10a3 3 0 11-6 0 3 3 0 016 0zm6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          <span v-if="authStore.currentUserName" class="max-w-[8rem] truncate">{{ authStore.currentUserName }}</span>
           <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
           </svg>
@@ -136,7 +143,7 @@ function confirmResetReviewed() {
             class="px-3 pt-1 pb-2 text-xs font-semibold uppercase tracking-wide"
             :class="uiStore.isDarkMode ? 'text-gray-400' : 'text-gray-500'"
           >
-            Logged in
+            Account
           </p>
           <div
             v-for="session in authStore.sessions"
@@ -181,7 +188,7 @@ function confirmResetReviewed() {
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
             </svg>
-            Add person
+            Add account
           </button>
 
           <hr class="my-1 border-gray-200 dark:border-gray-800" />
@@ -258,7 +265,7 @@ function confirmResetReviewed() {
       <!-- Active scope badge -->
       <span
         v-if="hasActiveScope"
-        class="px-2 py-0.5 text-xs rounded-full font-medium"
+        class="px-2 py-0.5 text-xs rounded-full font-medium max-w-[10rem] truncate"
         :class="uiStore.isDarkMode ? 'bg-purple-900 text-purple-200' : 'bg-purple-100 text-purple-700'"
       >
         {{ scopeLabel }}
@@ -274,19 +281,19 @@ function confirmResetReviewed() {
             ? 'border-gray-700 text-gray-300 hover:bg-gray-800'
             : 'border-gray-300 text-gray-600 hover:bg-gray-100'"
         :aria-pressed="hasActivePerson"
-        aria-label="Review person"
-        title="Review person"
+        aria-label="People in photos"
+        title="People in photos"
       >
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
         </svg>
-        <span>Person</span>
+        <span>People</span>
       </button>
 
       <!-- Active person badge -->
       <span
         v-if="hasActivePerson"
-        class="px-2 py-0.5 text-xs rounded-full font-medium"
+        class="px-2 py-0.5 text-xs rounded-full font-medium max-w-[10rem] truncate"
         :class="uiStore.isDarkMode ? 'bg-cyan-900 text-cyan-200' : 'bg-cyan-100 text-cyan-700'"
       >
         {{ personLabel }}
@@ -412,13 +419,20 @@ function confirmResetReviewed() {
     v-if="showResetModal"
     class="fixed inset-0 z-40 flex items-center justify-center bg-black/60 px-4"
     @click="closeResetModal"
+    @keydown.esc="closeResetModal"
   >
     <div
-      class="w-full max-w-md rounded-2xl shadow-2xl border p-5 text-left"
+      ref="resetModalRef"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="reset-modal-title"
+      tabindex="-1"
+      class="w-full max-w-md rounded-2xl shadow-2xl border p-5 text-left focus:outline-none"
       :class="uiStore.isDarkMode ? 'bg-gray-900 border-gray-800' : 'bg-white border-gray-200'"
       @click.stop
     >
       <h2
+        id="reset-modal-title"
         class="text-lg font-semibold"
         :class="uiStore.isDarkMode ? 'text-gray-100' : 'text-gray-900'"
       >

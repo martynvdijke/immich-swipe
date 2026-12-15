@@ -9,6 +9,7 @@ import { useUiStore } from '@/stores/ui'
 import { validateObservabilitySettings, type ObservabilitySettings } from '@/types/observability'
 import { loadUmami, umamiStatus } from '@/composables/useUmami'
 import { initOtel } from '@/composables/useOtel'
+import { useFocusTrap } from '@/composables/useFocusTrap'
 
 const store = useObservabilityStore()
 const uiStore = useUiStore()
@@ -264,6 +265,8 @@ async function exportAccountData() {
 }
 
 const showDeleteModal = ref(false)
+const deleteModalRef = ref<HTMLElement | null>(null)
+useFocusTrap(deleteModalRef, () => showDeleteModal.value)
 const deleteConfirm = ref('')
 const deleteError = ref('')
 const deleting = ref(false)
@@ -300,6 +303,16 @@ onBeforeUnmount(() => {
 
 <template>
   <main class="max-w-2xl mx-auto px-4 py-6">
+    <RouterLink
+      to="/"
+      class="inline-flex items-center gap-1.5 mb-3 text-sm font-medium rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+      :class="uiStore.isDarkMode ? 'text-gray-300 hover:text-white' : 'text-gray-600 hover:text-gray-900'"
+    >
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
+      </svg>
+      Back to review
+    </RouterLink>
     <h1 class="text-2xl font-bold mb-1" :class="uiStore.isDarkMode ? 'text-white' : 'text-gray-900'">
       Settings
     </h1>
@@ -320,10 +333,11 @@ onBeforeUnmount(() => {
 
       <div class="space-y-4">
         <div>
-          <label class="block text-sm mb-1" :class="uiStore.isDarkMode ? 'text-gray-300' : 'text-gray-700'">
+          <label for="account-current-password" class="block text-sm mb-1" :class="uiStore.isDarkMode ? 'text-gray-300' : 'text-gray-700'">
             Current password
           </label>
           <input
+            id="account-current-password"
             v-model="currentPassword"
             type="password"
             data-testid="account-current-password"
@@ -336,10 +350,11 @@ onBeforeUnmount(() => {
           />
         </div>
         <div>
-          <label class="block text-sm mb-1" :class="uiStore.isDarkMode ? 'text-gray-300' : 'text-gray-700'">
+          <label for="account-new-password" class="block text-sm mb-1" :class="uiStore.isDarkMode ? 'text-gray-300' : 'text-gray-700'">
             New password
           </label>
           <input
+            id="account-new-password"
             v-model="newPassword"
             type="password"
             data-testid="account-new-password"
@@ -352,10 +367,11 @@ onBeforeUnmount(() => {
           />
         </div>
         <div>
-          <label class="block text-sm mb-1" :class="uiStore.isDarkMode ? 'text-gray-300' : 'text-gray-700'">
+          <label for="account-confirm-password" class="block text-sm mb-1" :class="uiStore.isDarkMode ? 'text-gray-300' : 'text-gray-700'">
             Confirm new password
           </label>
           <input
+            id="account-confirm-password"
             v-model="confirmPassword"
             type="password"
             data-testid="account-confirm-password"
@@ -402,10 +418,11 @@ onBeforeUnmount(() => {
       </p>
 
       <div>
-        <label class="block text-sm mb-1" :class="uiStore.isDarkMode ? 'text-gray-300' : 'text-gray-700'">
+        <label for="account-api-key" class="block text-sm mb-1" :class="uiStore.isDarkMode ? 'text-gray-300' : 'text-gray-700'">
           API key
         </label>
         <input
+          id="account-api-key"
           v-model="apiKey"
           type="password"
           data-testid="account-api-key"
@@ -461,6 +478,7 @@ onBeforeUnmount(() => {
         </div>
         <label class="flex items-center cursor-pointer">
           <input v-model="draft.umami.enabled" type="checkbox" class="sr-only" data-testid="umami-enabled" />
+          <span class="sr-only">Enable Umami analytics</span>
           <span
             class="relative inline-flex h-6 w-11 items-center rounded-full transition-colors"
             :class="draft.umami.enabled ? 'bg-indigo-600' : uiStore.isDarkMode ? 'bg-gray-700' : 'bg-gray-300'"
@@ -475,10 +493,11 @@ onBeforeUnmount(() => {
 
       <div class="space-y-4" :class="draft.umami.enabled ? '' : 'opacity-50 pointer-events-none'">
         <div>
-          <label class="block text-sm mb-1" :class="uiStore.isDarkMode ? 'text-gray-300' : 'text-gray-700'">
+          <label for="umami-server-url" class="block text-sm mb-1" :class="uiStore.isDarkMode ? 'text-gray-300' : 'text-gray-700'">
             Server URL
           </label>
           <input
+            id="umami-server-url"
             v-model="draft.umami.serverUrl"
             type="url"
             data-testid="umami-server-url"
@@ -493,10 +512,11 @@ onBeforeUnmount(() => {
           </p>
         </div>
         <div>
-          <label class="block text-sm mb-1" :class="uiStore.isDarkMode ? 'text-gray-300' : 'text-gray-700'">
+          <label for="umami-website-id" class="block text-sm mb-1" :class="uiStore.isDarkMode ? 'text-gray-300' : 'text-gray-700'">
             Website ID
           </label>
           <input
+            id="umami-website-id"
             v-model="draft.umami.websiteId"
             type="text"
             data-testid="umami-website-id"
@@ -511,10 +531,11 @@ onBeforeUnmount(() => {
           </p>
         </div>
         <div>
-          <label class="block text-sm mb-1" :class="uiStore.isDarkMode ? 'text-gray-300' : 'text-gray-700'">
+          <label for="umami-host-url" class="block text-sm mb-1" :class="uiStore.isDarkMode ? 'text-gray-300' : 'text-gray-700'">
             Host URL <span class="opacity-60">(optional, data-host-url)</span>
           </label>
           <input
+            id="umami-host-url"
             v-model="draft.umami.hostUrl"
             type="url"
             data-testid="umami-host-url"
@@ -544,12 +565,30 @@ onBeforeUnmount(() => {
       <p class="text-xs mt-0.5 mb-4" :class="uiStore.isDarkMode ? 'text-gray-400' : 'text-gray-500'">Configure SMTP for password reset emails. Env vars override these settings.</p>
       <div v-if="emailStore.fromEnv" class="text-xs text-amber-600 mb-3">Email is configured via environment variables (SMTP_HOST etc.) and cannot be changed here.</div>
       <div class="space-y-3">
-        <div><label class="block text-sm mb-1">SMTP host</label><input v-model="emailDraft.host" :disabled="emailStore.fromEnv" data-testid="smtp-host" class="w-full px-3 py-2 rounded-lg border text-sm" /></div>
-        <div><label class="block text-sm mb-1">SMTP port</label><input v-model.number="emailDraft.port" type="number" :disabled="emailStore.fromEnv" data-testid="smtp-port" class="w-full px-3 py-2 rounded-lg border text-sm" /></div>
-        <div><label class="block text-sm mb-1">SMTP user</label><input v-model="emailDraft.user" :disabled="emailStore.fromEnv" data-testid="smtp-user" class="w-full px-3 py-2 rounded-lg border text-sm" /></div>
-        <div><label class="block text-sm mb-1">SMTP password <span v-if="emailStore.hasPassword" class="opacity-60">(saved)</span></label><input v-model="emailDraft.pass" type="password" :disabled="emailStore.fromEnv" data-testid="smtp-pass" class="w-full px-3 py-2 rounded-lg border text-sm" /></div>
-        <div><label class="block text-sm mb-1">From address</label><input v-model="emailDraft.from" :disabled="emailStore.fromEnv" data-testid="smtp-from" class="w-full px-3 py-2 rounded-lg border text-sm" /></div>
-        <div><label class="block text-sm mb-1">TLS</label><select v-model="emailDraft.tls" :disabled="emailStore.fromEnv" data-testid="smtp-tls" class="w-full px-3 py-2 rounded-lg border text-sm"><option value="starttls">STARTTLS</option><option value="ssl">SSL</option><option value="none">None</option></select></div>
+        <div>
+          <label for="smtp-host" class="block text-sm mb-1" :class="uiStore.isDarkMode ? 'text-gray-300' : 'text-gray-700'">SMTP host</label>
+          <input id="smtp-host" v-model="emailDraft.host" :disabled="emailStore.fromEnv" data-testid="smtp-host" class="w-full px-3 py-2 rounded-lg border text-sm" :class="uiStore.isDarkMode ? 'bg-gray-800 border-gray-700 text-white' : 'bg-gray-50 border-gray-300 text-gray-900'" />
+        </div>
+        <div>
+          <label for="smtp-port" class="block text-sm mb-1" :class="uiStore.isDarkMode ? 'text-gray-300' : 'text-gray-700'">SMTP port</label>
+          <input id="smtp-port" v-model.number="emailDraft.port" type="number" :disabled="emailStore.fromEnv" data-testid="smtp-port" class="w-full px-3 py-2 rounded-lg border text-sm" :class="uiStore.isDarkMode ? 'bg-gray-800 border-gray-700 text-white' : 'bg-gray-50 border-gray-300 text-gray-900'" />
+        </div>
+        <div>
+          <label for="smtp-user" class="block text-sm mb-1" :class="uiStore.isDarkMode ? 'text-gray-300' : 'text-gray-700'">SMTP user</label>
+          <input id="smtp-user" v-model="emailDraft.user" :disabled="emailStore.fromEnv" data-testid="smtp-user" class="w-full px-3 py-2 rounded-lg border text-sm" :class="uiStore.isDarkMode ? 'bg-gray-800 border-gray-700 text-white' : 'bg-gray-50 border-gray-300 text-gray-900'" />
+        </div>
+        <div>
+          <label for="smtp-pass" class="block text-sm mb-1" :class="uiStore.isDarkMode ? 'text-gray-300' : 'text-gray-700'">SMTP password <span v-if="emailStore.hasPassword" class="opacity-60">(saved)</span></label>
+          <input id="smtp-pass" v-model="emailDraft.pass" type="password" :disabled="emailStore.fromEnv" data-testid="smtp-pass" class="w-full px-3 py-2 rounded-lg border text-sm" :class="uiStore.isDarkMode ? 'bg-gray-800 border-gray-700 text-white' : 'bg-gray-50 border-gray-300 text-gray-900'" />
+        </div>
+        <div>
+          <label for="smtp-from" class="block text-sm mb-1" :class="uiStore.isDarkMode ? 'text-gray-300' : 'text-gray-700'">From address</label>
+          <input id="smtp-from" v-model="emailDraft.from" :disabled="emailStore.fromEnv" data-testid="smtp-from" class="w-full px-3 py-2 rounded-lg border text-sm" :class="uiStore.isDarkMode ? 'bg-gray-800 border-gray-700 text-white' : 'bg-gray-50 border-gray-300 text-gray-900'" />
+        </div>
+        <div>
+          <label for="smtp-tls" class="block text-sm mb-1" :class="uiStore.isDarkMode ? 'text-gray-300' : 'text-gray-700'">TLS</label>
+          <select id="smtp-tls" v-model="emailDraft.tls" :disabled="emailStore.fromEnv" data-testid="smtp-tls" class="w-full px-3 py-2 rounded-lg border text-sm" :class="uiStore.isDarkMode ? 'bg-gray-800 border-gray-700 text-white' : 'bg-gray-50 border-gray-300 text-gray-900'"><option value="starttls">STARTTLS</option><option value="ssl">SSL</option><option value="none">None</option></select>
+        </div>
       </div>
       <p v-if="emailError" class="text-xs text-red-500 mt-2">{{ emailError }}</p>
       <div class="flex items-center gap-3 mt-4">
@@ -557,16 +596,16 @@ onBeforeUnmount(() => {
         <span v-if="emailSaved" class="text-sm text-green-600">Saved ✓</span>
       </div>
       <div class="mt-4 flex gap-2">
-        <input v-model="testEmailTo" placeholder="test@example.com" data-testid="smtp-test-to" class="flex-1 px-3 py-2 rounded-lg border text-sm" />
+        <input v-model="testEmailTo" placeholder="test@example.com" aria-label="Test email recipient" data-testid="smtp-test-to" class="flex-1 px-3 py-2 rounded-lg border text-sm" :class="uiStore.isDarkMode ? 'bg-gray-800 border-gray-700 text-white' : 'bg-gray-50 border-gray-300 text-gray-900'" />
         <button type="button" @click="sendTestEmail" :disabled="testEmailSending" data-testid="smtp-test-btn" class="px-4 py-2 rounded-full text-sm border disabled:opacity-40">Send test</button>
       </div>
       <p v-if="testEmailResult" class="text-xs mt-2">{{ testEmailResult }}</p>
 
       <div class="mt-6">
-        <h3 class="font-medium text-sm mb-1">Account email</h3>
+        <h3 class="font-medium text-sm mb-1" :class="uiStore.isDarkMode ? 'text-white' : 'text-gray-900'">Account email</h3>
         <p class="text-xs mb-2 opacity-70">Used for password reset. Set it if it is missing.</p>
         <div class="flex gap-2">
-          <input v-model="accountEmail" placeholder="you@example.com" data-testid="account-email" class="flex-1 px-3 py-2 rounded-lg border text-sm" />
+          <input v-model="accountEmail" placeholder="you@example.com" aria-label="Account email" data-testid="account-email" class="flex-1 px-3 py-2 rounded-lg border text-sm" :class="uiStore.isDarkMode ? 'bg-gray-800 border-gray-700 text-white' : 'bg-gray-50 border-gray-300 text-gray-900'" />
           <button type="button" @click="saveAccountEmail" :disabled="accountEmailSaving" data-testid="account-email-save-btn" class="px-4 py-2 rounded-full text-sm border bg-indigo-600 text-white">Save email</button>
         </div>
         <p v-if="accountEmailError" class="text-xs text-red-500 mt-1">{{ accountEmailError }}</p>
@@ -590,15 +629,15 @@ onBeforeUnmount(() => {
         <span>Enable push notifications</span>
       </label>
       <div class="space-y-3">
-        <div><label class="block text-sm mb-1">Firebase project ID</label><input v-model="pushDraft.projectId" data-testid="push-project-id" class="w-full px-3 py-2 rounded-lg border text-sm" /></div>
-        <div><label class="block text-sm mb-1">Firebase API key</label><input v-model="pushDraft.firebaseApiKey" data-testid="push-api-key" class="w-full px-3 py-2 rounded-lg border text-sm" /></div>
-        <div><label class="block text-sm mb-1">Firebase app ID</label><input v-model="pushDraft.firebaseAppId" data-testid="push-app-id" class="w-full px-3 py-2 rounded-lg border text-sm" /></div>
-        <div><label class="block text-sm mb-1">Firebase messaging sender ID</label><input v-model="pushDraft.firebaseSenderId" data-testid="push-sender-id" class="w-full px-3 py-2 rounded-lg border text-sm" /></div>
+        <div><label for="push-project-id" class="block text-sm mb-1" :class="uiStore.isDarkMode ? 'text-gray-300' : 'text-gray-700'">Firebase project ID</label><input id="push-project-id" v-model="pushDraft.projectId" data-testid="push-project-id" class="w-full px-3 py-2 rounded-lg border text-sm" :class="uiStore.isDarkMode ? 'bg-gray-800 border-gray-700 text-white' : 'bg-gray-50 border-gray-300 text-gray-900'" /></div>
+        <div><label for="push-api-key" class="block text-sm mb-1" :class="uiStore.isDarkMode ? 'text-gray-300' : 'text-gray-700'">Firebase API key</label><input id="push-api-key" v-model="pushDraft.firebaseApiKey" data-testid="push-api-key" class="w-full px-3 py-2 rounded-lg border text-sm" :class="uiStore.isDarkMode ? 'bg-gray-800 border-gray-700 text-white' : 'bg-gray-50 border-gray-300 text-gray-900'" /></div>
+        <div><label for="push-app-id" class="block text-sm mb-1" :class="uiStore.isDarkMode ? 'text-gray-300' : 'text-gray-700'">Firebase app ID</label><input id="push-app-id" v-model="pushDraft.firebaseAppId" data-testid="push-app-id" class="w-full px-3 py-2 rounded-lg border text-sm" :class="uiStore.isDarkMode ? 'bg-gray-800 border-gray-700 text-white' : 'bg-gray-50 border-gray-300 text-gray-900'" /></div>
+        <div><label for="push-sender-id" class="block text-sm mb-1" :class="uiStore.isDarkMode ? 'text-gray-300' : 'text-gray-700'">Firebase messaging sender ID</label><input id="push-sender-id" v-model="pushDraft.firebaseSenderId" data-testid="push-sender-id" class="w-full px-3 py-2 rounded-lg border text-sm" :class="uiStore.isDarkMode ? 'bg-gray-800 border-gray-700 text-white' : 'bg-gray-50 border-gray-300 text-gray-900'" /></div>
         <div>
-          <label class="block text-sm mb-1">
+          <label for="push-service-account" class="block text-sm mb-1" :class="uiStore.isDarkMode ? 'text-gray-300' : 'text-gray-700'">
             Service account JSON <span v-if="pushStore.hasServiceAccount" class="opacity-60">(saved — leave blank to keep)</span>
           </label>
-          <textarea v-model="pushDraft.serviceAccountJson" rows="4" data-testid="push-service-account" class="w-full px-3 py-2 rounded-lg border text-sm font-mono" placeholder="Paste the service-account JSON. It is never rendered back."></textarea>
+          <textarea id="push-service-account" v-model="pushDraft.serviceAccountJson" rows="4" data-testid="push-service-account" class="w-full px-3 py-2 rounded-lg border text-sm font-mono" :class="uiStore.isDarkMode ? 'bg-gray-800 border-gray-700 text-white' : 'bg-gray-50 border-gray-300 text-gray-900'" placeholder="Paste the service-account JSON. It is never rendered back."></textarea>
         </div>
         <label v-if="pushStore.hasServiceAccount" class="flex items-center gap-2 text-sm">
           <input v-model="pushDraft.clearServiceAccount" type="checkbox" data-testid="push-clear-service-account" />
@@ -632,6 +671,7 @@ onBeforeUnmount(() => {
         </div>
         <label class="flex items-center cursor-pointer">
           <input v-model="draft.otel.enabled" type="checkbox" class="sr-only" data-testid="otel-enabled" />
+          <span class="sr-only">Enable OpenTelemetry</span>
           <span
             class="relative inline-flex h-6 w-11 items-center rounded-full transition-colors"
             :class="draft.otel.enabled ? 'bg-indigo-600' : uiStore.isDarkMode ? 'bg-gray-700' : 'bg-gray-300'"
@@ -646,10 +686,11 @@ onBeforeUnmount(() => {
 
       <div class="space-y-4" :class="draft.otel.enabled ? '' : 'opacity-50 pointer-events-none'">
         <div>
-          <label class="block text-sm mb-1" :class="uiStore.isDarkMode ? 'text-gray-300' : 'text-gray-700'">
+          <label for="otel-endpoint" class="block text-sm mb-1" :class="uiStore.isDarkMode ? 'text-gray-300' : 'text-gray-700'">
             OTLP/HTTP endpoint
           </label>
           <input
+            id="otel-endpoint"
             v-model="draft.otel.endpoint"
             type="url"
             data-testid="otel-endpoint"
@@ -667,10 +708,11 @@ onBeforeUnmount(() => {
           </p>
         </div>
         <div>
-          <label class="block text-sm mb-1" :class="uiStore.isDarkMode ? 'text-gray-300' : 'text-gray-700'">
+          <label for="otel-sampling" class="block text-sm mb-1" :class="uiStore.isDarkMode ? 'text-gray-300' : 'text-gray-700'">
             Sampling <span class="opacity-60">(0–100 %)</span>
           </label>
           <input
+            id="otel-sampling"
             v-model.number="draft.otel.samplingPercent"
             type="number"
             data-testid="otel-sampling"
@@ -765,13 +807,19 @@ onBeforeUnmount(() => {
       v-if="showDeleteModal"
       class="fixed inset-0 z-40 flex items-center justify-center bg-black/60 px-4"
       @click="showDeleteModal = false"
+      @keydown.esc="showDeleteModal = false"
     >
       <div
-        class="w-full max-w-md rounded-2xl shadow-2xl border p-5 text-left"
+        ref="deleteModalRef"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="delete-account-modal-title"
+        tabindex="-1"
+        class="w-full max-w-md rounded-2xl shadow-2xl border p-5 text-left focus:outline-none"
         :class="uiStore.isDarkMode ? 'bg-gray-900 border-gray-800' : 'bg-white border-gray-200'"
         @click.stop
       >
-        <h2 class="text-lg font-semibold" :class="uiStore.isDarkMode ? 'text-gray-100' : 'text-gray-900'">
+        <h2 id="delete-account-modal-title" class="text-lg font-semibold" :class="uiStore.isDarkMode ? 'text-gray-100' : 'text-gray-900'">
           Delete your account?
         </h2>
         <p class="mt-2 text-sm" :class="uiStore.isDarkMode ? 'text-gray-400' : 'text-gray-600'">
@@ -785,10 +833,11 @@ onBeforeUnmount(() => {
         <p class="mt-2 text-xs">
           <RouterLink to="/account/delete" class="underline">Read what is removed and retained</RouterLink>
         </p>
-        <label class="block text-sm mt-4 mb-1" :class="uiStore.isDarkMode ? 'text-gray-300' : 'text-gray-700'">
+        <label for="account-delete-confirm" class="block text-sm mt-4 mb-1" :class="uiStore.isDarkMode ? 'text-gray-300' : 'text-gray-700'">
           Type <strong>{{ authStore.currentUserName }}</strong> to confirm
         </label>
         <input
+          id="account-delete-confirm"
           v-model="deleteConfirm"
           data-testid="account-delete-confirm"
           autocomplete="off"

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import { useFocusTrap } from '@/composables/useFocusTrap'
 import type { ImmichAlbum, ReviewScope } from '@/types/immich'
 
 const props = defineProps<{
@@ -22,6 +23,9 @@ const locationCity = ref('')
 const locationState = ref('')
 const cameraMake = ref('')
 const cameraModel = ref('')
+const scopeDialogRef = ref<HTMLElement | null>(null)
+useFocusTrap(scopeDialogRef, () => props.open)
+
 const touchStart = ref<{ x: number; y: number } | null>(null)
 const touchDelta = ref({ x: 0, y: 0 })
 
@@ -107,7 +111,12 @@ watch(
       <transition name="sheet">
         <div
           v-if="open"
-          class="w-full max-w-3xl bg-white dark:bg-gray-900 rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[95vh] max-h-[95dvh] min-h-[85vh] min-h-[85dvh] sm:max-h-none sm:min-h-0"
+          ref="scopeDialogRef"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="scope-picker-title"
+          tabindex="-1"
+          class="w-full max-w-3xl bg-white dark:bg-gray-900 rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[95vh] max-h-[95dvh] min-h-[85vh] min-h-[85dvh] sm:max-h-none sm:min-h-0 focus:outline-none"
           @click.stop
         >
           <div
@@ -118,7 +127,7 @@ watch(
           >
             <div class="flex flex-col leading-tight">
               <p class="text-sm text-gray-500 dark:text-gray-400">Review scope</p>
-              <h2 class="text-xl font-semibold text-gray-900 dark:text-gray-50">Constrain the feed</h2>
+              <h2 id="scope-picker-title" class="text-xl font-semibold text-gray-900 dark:text-gray-50">Constrain the feed</h2>
             </div>
           </div>
 
