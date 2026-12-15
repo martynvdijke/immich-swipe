@@ -1,3 +1,10 @@
+# [1.22.0](https://github.com/martynvdijke/immich-swipe/compare/v1.21.4...v1.22.0) (2026-12-15)
+
+
+### Features
+
+* **ui:** add focus traps, media retry and clearer labelling ([39844af](https://github.com/martynvdijke/immich-swipe/commit/39844af8fa6546f08e2311686c47a26b9a93d126))
+
 ## [1.21.4](https://github.com/martynvdijke/immich-swipe/compare/v1.21.3...v1.21.4) (2026-12-15)
 
 
