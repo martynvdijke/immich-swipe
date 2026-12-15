@@ -1,3 +1,10 @@
+## [1.21.4](https://github.com/martynvdijke/immich-swipe/compare/v1.21.3...v1.21.4) (2026-12-15)
+
+
+### Bug Fixes
+
+* **trmnl:** wrap half horizontal in layout ([58c97fd](https://github.com/martynvdijke/immich-swipe/commit/58c97fdce3145c3613b49cf3e7308872ebe0fd2c))
+
 ## [1.21.3](https://github.com/martynvdijke/immich-swipe/compare/v1.21.2...v1.21.3) (2026-12-14)
 
 ## [1.21.2](https://github.com/martynvdijke/immich-swipe/compare/v1.21.1...v1.21.2) (2026-12-14)
