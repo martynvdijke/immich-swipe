@@ -1,7 +1,8 @@
 name: Play Store
 
 # Publishes a signed Android App Bundle to Google Play. Called from the release
-# workflow after semantic-release has published a new version.
+# workflow after semantic-release has published a new version, or manually from the
+# Actions tab to (re)publish an existing release tag to a chosen track.
 
 on:
   workflow_call:
@@ -15,9 +16,52 @@ on:
         required: false
         type: string
         default: ""
+      track:
+        description: Play track to publish to; defaults to the GOOGLE_PLAY_TRACK variable or internal
+        required: false
+        type: string
+        default: ""
+      status:
+        description: Release status; defaults to the GOOGLE_PLAY_RELEASE_STATUS variable or completed
+        required: false
+        type: string
+        default: ""
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Released version to publish (must match an existing vX.Y.Z tag)
+        required: true
+        type: string
+      build-number:
+        description: Play version code; defaults to the git commit count
+        required: false
+        type: string
+        default: ""
+      track:
+        description: Play track to publish to
+        required: true
+        type: choice
+        options:
+          - internal
+          - alpha
+          - beta
+          - production
+        default: internal
+      status:
+        description: Release status; draft uploads the bundle without going live
+        required: true
+        type: choice
+        options:
+          - completed
+          - draft
+        default: completed
 
 permissions:
   contents: read
+
+concurrency:
+  group: play-store-${{ inputs.version }}
+  cancel-in-progress: false
 
 jobs:
   check:
@@ -46,8 +90,8 @@ jobs:
     name: Publish to Google Play
     needs: check
     if: needs.check.outputs.configured == 'true'
-    continue-on-error: true
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
@@ -70,6 +114,29 @@ jobs:
         with:
           flutter-version-file: .fvmrc
           cache: true
+
+      - name: Resolve Play track and status
+        id: play
+        env:
+          INPUT_TRACK: ${{ inputs.track }}
+          INPUT_STATUS: ${{ inputs.status }}
+          VAR_TRACK: ${{ vars.GOOGLE_PLAY_TRACK }}
+          VAR_STATUS: ${{ vars.GOOGLE_PLAY_RELEASE_STATUS }}
+        run: |
+          set -euo pipefail
+          track="${INPUT_TRACK:-${VAR_TRACK:-internal}}"
+          status="${INPUT_STATUS:-${VAR_STATUS:-completed}}"
+          case "$track" in
+            internal|alpha|beta|production) ;;
+            *) echo "::error::Unsupported Play track '$track'; use internal, alpha, beta or production."; exit 1 ;;
+          esac
+          case "$status" in
+            completed|draft|inProgress) ;;
+            *) echo "::error::Unsupported Play release status '$status'; use completed, draft or inProgress."; exit 1 ;;
+          esac
+          echo "track=$track" >> "$GITHUB_OUTPUT"
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          echo "Publishing to the '$track' track with status '$status'."
 
       - name: Prepare Android signing key
         env:
@@ -121,6 +188,6 @@ jobs:
           serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: ${{ vars.ANDROID_PACKAGE_NAME || 'xyz.vandijke.immich_swipe' }}
           releaseFiles: mobile/build/app/outputs/bundle/release/app-release.aab
-          track: ${{ vars.GOOGLE_PLAY_TRACK || 'internal' }}
-          status: ${{ vars.GOOGLE_PLAY_RELEASE_STATUS || 'completed' }}
+          track: ${{ steps.play.outputs.track }}
+          status: ${{ steps.play.outputs.status }}
           releaseName: ${{ inputs.version }}

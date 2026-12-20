@@ -137,3 +137,26 @@ and account). Verify the demo credentials still work on the day the track opens.
 - [ ] Version code is higher than the previous upload (`pubspec.yaml` build
       number; Flutter defaults to `+1`).
 - [ ] The deletion URL is public HTTPS and the certificate is valid.
+
+## Publishing pipeline
+
+`.github/workflows/release.yaml` calls `.github/workflows/play-store.yaml` after
+semantic-release cuts a tag. The Play workflow checks out that tag, rebuilds the
+signed AAB and uploads it to the configured track.
+
+- Defaults: `GOOGLE_PLAY_TRACK` (else `internal`),
+  `GOOGLE_PLAY_RELEASE_STATUS` (else `completed`) and `ANDROID_PACKAGE_NAME`
+  (else `xyz.vandijke.immich_swipe`).
+- Secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
+  `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` and
+  `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`. Without the keystore and service-account
+  secrets the publish job is skipped with a warning; once configured, a failed
+  upload fails the release workflow.
+- Manual publishing: **Actions → Play Store → Run workflow** with `version`
+  (without `v`; the `vX.Y.Z` tag must exist), an optional `build-number`,
+  `track` (`internal`, `alpha`, `beta` or `production`) and `status`
+  (`completed` goes live on the track, `draft` uploads without publishing). Use
+  it to publish an existing tag without cutting a new release. Play rejects a
+  reused version code, so pass a higher `build-number` for a replacement build.
+- The version code defaults to the git commit count at the tag unless
+  `build-number` is supplied.

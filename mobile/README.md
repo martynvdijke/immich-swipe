@@ -140,6 +140,13 @@ responses, and with/without `Content-Range`, and is not caused by this app's req
   (48–192 px, square + round) for older launchers; `android:roundIcon` is set.
 - In-app brand mark: `mobile/assets/branding/app_icon.png` (1024 px export).
 
+## Play Store
+
+Releases also publish a signed AAB to Google Play. The track defaults to
+`internal` and can be changed per run from **Actions → Play Store → Run
+workflow**. Signing, service-account, tester and data-safety steps are in the
+[Google Play submission notes](../docs/play-store.md).
+
 ## SSO (in-app browser)
 
 `GET /api/auth/config` drives whether the SSO button is shown. Availability is
