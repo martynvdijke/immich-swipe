@@ -14,6 +14,7 @@ import '../data/album_repository.dart';
 import '../models/immich_asset.dart';
 import '../models/immich_album.dart';
 import '../models/session.dart';
+import 'push_provider.dart';
 
 // ------------------------------------------------------------------
 // Core
@@ -430,6 +431,13 @@ class SessionNotifier extends StateNotifier<SessionState> {
   Future<void> logout() async {
     final s = state.session;
     if (s != null) {
+      // Unregister this installation's push token for the account before the
+      // session is revoked; the device's notification choice is kept.
+      if (ref.read(pushProvider.exists)) {
+        try {
+          await ref.read(pushProvider.notifier).unregister();
+        } catch (_) {}
+      }
       try {
         await AuthRepository(_dioFor(s.serverUrl, s.token)).logout();
       } catch (_) {}
