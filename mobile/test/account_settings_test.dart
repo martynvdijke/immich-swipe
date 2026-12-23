@@ -382,6 +382,7 @@ void main() {
         ),
       );
       await t.pump();
+      await t.pump(const Duration(milliseconds: 100));
 
       expect(find.text('Privacy'), findsOneWidget);
       expect(find.text('Terms'), findsOneWidget);
@@ -405,6 +406,7 @@ void main() {
           ),
         );
         await t.pump();
+        await t.pump(const Duration(milliseconds: 100));
 
         await t.tap(find.text('Delete account'));
         await t.pump();
@@ -458,7 +460,10 @@ void main() {
         ),
       );
       await t.pump();
+      await t.pump(const Duration(milliseconds: 100));
 
+      await t.ensureVisible(find.text('Sign out'));
+      await t.pump();
       await t.tap(find.text('Sign out'));
       await t.pump();
       await t.pump(const Duration(milliseconds: 100));
