@@ -1,3 +1,10 @@
+## [1.22.2](https://github.com/martynvdijke/immich-swipe/compare/v1.22.1...v1.22.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **test:** stabilize account settings widget tests ([dd35025](https://github.com/martynvdijke/immich-swipe/commit/dd35025db9a8f115a0c56704e88006641cc5490e))
+
 ## [1.22.1](https://github.com/martynvdijke/immich-swipe/compare/v1.22.0...v1.22.1) (2026-12-21)
 
 
