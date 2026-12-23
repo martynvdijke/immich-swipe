@@ -1,3 +1,10 @@
+## [1.22.4](https://github.com/martynvdijke/immich-swipe/compare/v1.22.3...v1.22.4) (2026-12-23)
+
+
+### Bug Fixes
+
+* **mobile:** auto-enable push once after login with opt-out ([#116](https://github.com/martynvdijke/immich-swipe/issues/116)) ([2662bb2](https://github.com/martynvdijke/immich-swipe/commit/2662bb2cf163aa1812fcd1d159b3d1f72d780cf9))
+
 ## [1.22.3](https://github.com/martynvdijke/immich-swipe/compare/v1.22.2...v1.22.3) (2026-12-23)
 
 
