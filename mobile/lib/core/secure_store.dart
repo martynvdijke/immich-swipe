@@ -107,14 +107,23 @@ class SecureStore {
 
   /// The user's push-notification choice. Scoped to the device, not to an
   /// account, because the Firebase token belongs to the installation.
-  Future<bool> readNotificationsEnabled() async {
+  ///
+  /// Tri-state: true = explicitly enabled, false = explicitly opted out,
+  /// null = never chosen (or storage could not be read), so the app may
+  /// auto-enable once after login.
+  Future<bool?> readNotificationsEnabled() async {
     try {
       final v = await _storage.read(key: _kNotificationsEnabled);
+      if (v == null) return null;
       return v == 'true';
     } catch (_) {
-      return false;
+      return null;
     }
   }
+
+  /// Explicit boolean view of the stored choice, treating absence as false.
+  Future<bool> readNotificationsEnabledBool() async =>
+      await readNotificationsEnabled() ?? false;
 
   Future<void> writeNotificationsEnabled(bool v) async {
     try {

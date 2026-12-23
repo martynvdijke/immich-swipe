@@ -32,18 +32,18 @@ class PushState {
     bool? enabled,
     bool? busy,
     Object? error = _unset,
-  }) =>
-      PushState(
-        available: available ?? this.available,
-        enabled: enabled ?? this.enabled,
-        busy: busy ?? this.busy,
-        error: error == _unset ? this.error : error as String?,
-      );
+  }) => PushState(
+    available: available ?? this.available,
+    enabled: enabled ?? this.enabled,
+    busy: busy ?? this.busy,
+    error: error == _unset ? this.error : error as String?,
+  );
 
   static const _unset = Object();
 }
 
-/// Owns the per-session [PushService]. It restores Firebase after login when
+/// Owns the per-session [PushService]. It auto-enables notifications once
+/// after login when the device has no explicit choice, restores Firebase when
 /// the user previously opted in, and exposes enable/disable to the UI.
 class PushNotifier extends StateNotifier<PushState> {
   PushNotifier(this.ref) : super(const PushState()) {
@@ -87,7 +87,10 @@ class PushNotifier extends StateNotifier<PushState> {
     if (_service != null && _serviceKey == key) return _service!;
     _serviceSub?.cancel();
     _service?.dispose();
-    final dio = ref.read(authDioFactoryProvider)(session.serverUrl, session.token);
+    final dio = ref.read(authDioFactoryProvider)(
+      session.serverUrl,
+      session.token,
+    );
     final service = PushService(
       PushRepository(dio),
       ref.read(secureStoreProvider),
@@ -110,7 +113,7 @@ class PushNotifier extends StateNotifier<PushState> {
         );
         return;
       }
-      final enabled = await service.prepare();
+      final enabled = await service.ensureEnabled(config: config);
       if (!mounted) return;
       state = PushState(available: true, enabled: enabled);
     } catch (error) {
@@ -132,6 +135,14 @@ class PushNotifier extends StateNotifier<PushState> {
   Future<void> enable() => _setEnabled(true);
 
   Future<void> disable() => _setEnabled(false);
+
+  /// Removes this device's token from the server for the current account on
+  /// sign-out, without recording an opt-out in the device's stored choice.
+  Future<void> unregister() async {
+    final service = _service;
+    if (service == null) return;
+    await service.unregister();
+  }
 
   Future<void> _setEnabled(bool value) async {
     final session = ref.read(sessionProvider).session;
