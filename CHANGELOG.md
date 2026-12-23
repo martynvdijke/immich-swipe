@@ -1,3 +1,10 @@
+## [1.22.3](https://github.com/martynvdijke/immich-swipe/compare/v1.22.2...v1.22.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **deps:** update 0.x dependencies to v0.223.3 ([d829c01](https://github.com/martynvdijke/immich-swipe/commit/d829c014b19bd8bce9f99431e1495a9996665b69))
+
 ## [1.22.2](https://github.com/martynvdijke/immich-swipe/compare/v1.22.1...v1.22.2) (2026-12-23)
 
 
