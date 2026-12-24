@@ -72,6 +72,9 @@ export const useReviewedStore = defineStore('reviewed', () => {
 
   // Number of assets already reviewed (kept + deleted + skipped) in the
   // current server:user scope. Drives the review-progress indicator.
+  const keptCount = computed(() => kept.value.size)
+  const deletedCount = computed(() => deleted.value.size)
+  const skippedCount = computed(() => skipped.value.size)
   const reviewedCount = computed(() => kept.value.size + deleted.value.size + skipped.value.size)
 
   function getDecision(id: string): ReviewDecision | null {
@@ -137,5 +140,8 @@ export const useReviewedStore = defineStore('reviewed', () => {
     unmarkReviewed,
     resetReviewed,
     reviewedCount,
+    keptCount,
+    deletedCount,
+    skippedCount,
   }
 })

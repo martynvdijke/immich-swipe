@@ -14,6 +14,27 @@ import type {
   MetadataSearchResponse,
 } from '@/types/immich'
 
+export interface LibraryStats {
+  total: number
+  reviewed: number
+  kept: number
+  deleted: number
+  skipped: number
+  remaining: number
+}
+
+export interface CleanupStats {
+  groups: number
+  assets: number
+  reviewed: number
+  remaining: number
+}
+
+export interface StatsOverview {
+  library: LibraryStats
+  cleanup: CleanupStats
+}
+
 export function useImmich() {
   const authStore = useAuthStore()
   const uiStore = useUiStore()
@@ -373,6 +394,55 @@ export function useImmich() {
     } catch (e) {
       // Non-fatal: progress is hidden when the total is unknown.
       console.error('Failed to fetch review total:', e)
+    }
+  }
+
+  // Statistics page overview: whole-library total (unfiltered, independent of
+  // the active review scope) plus local review counters, and duplicates-scope
+  // group/asset counts with how many duplicate assets are already reviewed.
+  async function fetchStatsOverview(): Promise<StatsOverview> {
+    const [metadataResponse, duplicatesResponse] = await Promise.all([
+      apiRequest<MetadataSearchResponse>('/search/metadata', {
+        method: 'POST',
+        body: JSON.stringify({ size: 1 }),
+      }),
+      apiRequest<ImmichAsset[] | Record<string, never>>('/search/duplicates'),
+    ])
+
+    const total =
+      metadataResponse?.assets?.total ??
+      metadataResponse?.assets?.items?.length ??
+      0
+    const reviewed = reviewedStore.reviewedCount
+    const kept = reviewedStore.keptCount
+    const deleted = reviewedStore.deletedCount
+    const skipped = reviewedStore.skippedCount
+
+    const duplicateAssets = Array.isArray(duplicatesResponse)
+      ? duplicatesResponse.filter((asset) => Boolean(asset.duplicateId))
+      : []
+    const groupIds = new Set<string>()
+    let cleanupReviewed = 0
+    for (const asset of duplicateAssets) {
+      groupIds.add(asset.duplicateId as string)
+      if (reviewedStore.isReviewed(asset.id)) cleanupReviewed += 1
+    }
+
+    return {
+      library: {
+        total,
+        reviewed,
+        kept,
+        deleted,
+        skipped,
+        remaining: Math.max(0, total - reviewed),
+      },
+      cleanup: {
+        groups: groupIds.size,
+        assets: duplicateAssets.length,
+        reviewed: cleanupReviewed,
+        remaining: Math.max(0, duplicateAssets.length - cleanupReviewed),
+      },
     }
   }
 
@@ -820,6 +890,7 @@ export function useImmich() {
     nextAsset,
     error,
     reviewTotal,
+    fetchStatsOverview,
     testConnection,
     loadInitialAsset,
     keepPhoto,
