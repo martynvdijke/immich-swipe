@@ -109,6 +109,7 @@ Every person signs in with a **Swipe account**. Anyone signed in can set or chan
 
 Optional runtime variables:
 - `TRMNL_STATS_FILE` — path to persist keep/delete counters (see below)
+- `MCP_TOKEN` — bearer token for the read-only personal MCP server at `POST /api/mcp` (see [Option E](#option-e-personal-mcp-server-read-only)); unset disables the endpoint
 - `IMMICH_SESSIONS_DB` — path to a SQLite file that persists login sessions across restarts (see [Session persistence](#session-persistence))
 - `SWIPE_PUBLIC_URL` — external base URL of this instance (e.g. `https://swipe.example.com`); only needed for SSO login behind a reverse proxy when the request-derived callback URL is wrong
 - `LEGAL_*` — operator identity/contact shown on the public legal pages (see [Privacy, legal and Google Play](#privacy-legal-and-google-play))
@@ -158,6 +159,51 @@ services:
 ```
 
 > **Single-instance assumption:** counters are local to one server instance. Do not run multiple replicas behind a load balancer or the totals will diverge.
+
+### Option E: Personal MCP server (read-only)
+
+Immich Swipe exposes a read-only personal [Model Context Protocol](https://modelcontextprotocol.io/) server over Streamable HTTP at `POST /api/mcp` (JSON-RPC 2.0, `2024-11-05` through `2025-11-25` protocol revisions). It authenticates with its own bearer token (`MCP_TOKEN`) — no Swipe session, cookie or Immich credential is required or accepted, and it never proxies to Immich or changes any state.
+
+Enable it by setting a secret token:
+
+```bash
+MCP_TOKEN=generate-a-long-random-token
+```
+
+Unset `MCP_TOKEN` disables the endpoint (all requests get HTTP `401`). Requests without a valid `Authorization: Bearer <MCP_TOKEN>` are also rejected with `401` before the request body is read.
+
+Available read-only tools:
+
+| Tool | Description |
+|---|---|
+| `get_swipe_stats` | Aggregate keep/delete/total counters plus per-account breakdown |
+| `list_accounts` | Account identities (server URL, user name, `hasPassword`/`hasApiKey`, created date) — never password hashes, API keys or email addresses |
+| `count_push_devices` | Registered Android push device counts (total/enabled/disabled/by platform) — never tokens or device names |
+| `get_health` | Server status, version, database configured and push availability |
+| `get_config` | Non-secret configuration: default server URL, version, persistence flags, push/demo flags |
+
+Example OpenCode remote MCP configuration:
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "immich-swipe": {
+        "type": "remote",
+        "url": "https://swipe.example.com/api/mcp",
+        "headers": {
+          "Authorization": "Bearer {file:/root/.config/opencode/secrets/immich_swipe_mcp_token}"
+        },
+        "oauth": false,
+        "disabled": false,
+        "codemode": false
+      }
+    }
+  }
+}
+```
+
+Store the token in the referenced secret file and keep it readable only by its owner (`chmod 600`). Because `/api/mcp` uses its own bearer auth, it is exempt from the browser CSRF check and remains reachable from non-browser MCP clients. All other `/api/` routes behave exactly as before.
 
 ### Option B: Swipe account or SSO login
 

@@ -74,6 +74,10 @@ type Config struct {
 	DemoUserServerURL string // "" = fall back to ServerURL
 	DemoUserEmail     string
 
+	// MCPToken is the bearer token for the read-only personal MCP endpoint at
+	// /api/mcp. Empty disables the endpoint (requests get 401).
+	MCPToken string
+
 	Users []UserConfig
 }
 
@@ -109,6 +113,8 @@ func loadConfig() Config {
 		DemoUserAPIKey:    strings.TrimSpace(os.Getenv("DEMO_USER_API_KEY")),
 		DemoUserServerURL: strings.TrimSpace(os.Getenv("DEMO_USER_SERVER_URL")),
 		DemoUserEmail:     strings.TrimSpace(os.Getenv("DEMO_USER_EMAIL")),
+
+		MCPToken: strings.TrimSpace(os.Getenv("MCP_TOKEN")),
 	}
 	for i := 1; ; i++ {
 		// Primary naming: IMMICH_API_KEY_<N>_NAME / IMMICH_API_KEY_<N>_KEY
@@ -559,7 +565,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// The OAuth callback is exempt: it is a cross-site form_post/redirect from
 	// the IdP, protected by the single-use state + PKCE instead.
 	if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions &&
-		path != "/api/auth/oauth/callback" {
+		path != "/api/auth/oauth/callback" && path != "/api/mcp" {
 		if !s.allowUnsafeRequest(r) {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "invalid or missing CSRF token", "code": "csrf_failed"})
 			return
@@ -660,6 +666,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// Public Trmnl e-ink polling endpoint. Registered before the /api/
 		// proxy catch-all so it is served locally and never proxied to Immich.
 		s.trmnlStatsHandler(w, r)
+
+	case path == "/api/mcp":
+		// Read-only personal MCP endpoint. Authenticated by its own MCP_TOKEN
+		// bearer (never a Swipe session) and registered before the /api/ proxy
+		// catch-all so it is served locally and never proxied to Immich.
+		s.mcpHandler(w, r)
 
 	case strings.HasPrefix(path, "/api/"):
 		s.authMiddleware(http.HandlerFunc(s.proxyHandler)).ServeHTTP(w, r)
