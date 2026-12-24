@@ -1,3 +1,10 @@
+# [1.23.0](https://github.com/martynvdijke/immich-swipe/compare/v1.22.4...v1.23.0) (2026-12-24)
+
+
+### Features
+
+* **stats:** add library and cleanup statistics page ([882d4b0](https://github.com/martynvdijke/immich-swipe/commit/882d4b072737a4abfdd0b21e9f6456c6a324c895))
+
 ## [1.22.4](https://github.com/martynvdijke/immich-swipe/compare/v1.22.3...v1.22.4) (2026-12-23)
 
 
