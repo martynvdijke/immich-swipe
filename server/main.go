@@ -511,11 +511,12 @@ func generateToken() string {
 // ─── Server ────────────────────────────────────────────────────────────────
 
 type Server struct {
-	config    Config
-	session   *SessionStore
-	accounts  *AccountStore
-	stats     *StatsStore
-	transport http.RoundTripper // optional instrumented transport for the reverse proxy
+	config     Config
+	session    *SessionStore
+	accounts   *AccountStore
+	stats      *StatsStore
+	deviceAuth *DeviceAuthStore
+	transport  http.RoundTripper // optional instrumented transport for the reverse proxy
 	// In-progress OAuth logins (state -> pending) and single-use browser
 	// handoff codes (code -> session), both short-lived and in-memory only.
 	oauthMu      sync.Mutex
@@ -541,6 +542,7 @@ func NewServer(cfg Config) *Server {
 	// accounts so existing users keep working.
 	s.session = NewSessionStore(cfg.SessionDBFile)
 	s.accounts = NewAccountStore(s.session.db, cfg.Users, cfg.ServerURL)
+	s.deviceAuth = NewDeviceAuthStore(s.session.db)
 	s.ensureDemoAccount()
 	// Push settings and device tokens share the same SQLite handle. Without a
 	// database push is unavailable rather than lost on restart.
@@ -565,7 +567,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// The OAuth callback is exempt: it is a cross-site form_post/redirect from
 	// the IdP, protected by the single-use state + PKCE instead.
 	if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions &&
-		path != "/api/auth/oauth/callback" && path != "/api/mcp" {
+		path != "/api/auth/oauth/callback" && path != "/api/mcp" && !isDeviceCSRFExemptPath(path) {
 		if !s.allowUnsafeRequest(r) {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "invalid or missing CSRF token", "code": "csrf_failed"})
 			return
@@ -593,6 +595,21 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	case path == "/api/auth/oauth/finish":
 		s.oauthFinishHandler(w, r)
+
+	case path == "/auth/device/start" || path == "/api/auth/device/start":
+		s.deviceStartHandler(w, r)
+
+	case path == "/auth/device/poll" || path == "/api/auth/device/poll":
+		s.devicePollHandler(w, r)
+
+	case path == "/auth/device":
+		s.devicePageHandler(w, r)
+
+	case path == "/auth/device/approve":
+		s.deviceApproveHandler(w, r)
+
+	case path == "/auth/device/deny":
+		s.deviceDenyHandler(w, r)
 
 	case path == "/oauth/mobile":
 		s.oauthMobileHandler(w, r)

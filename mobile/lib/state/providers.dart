@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:dio/dio.dart';
 
 import '../core/api_client.dart';
+import '../core/device_pairing.dart';
 import '../core/secure_store.dart';
 import '../src/telemetry/telemetry.dart';
 import '../data/auth_repository.dart';
@@ -27,6 +28,21 @@ typedef AuthDioFactory = Dio Function(String serverUrl, String? token);
 final authDioFactoryProvider = Provider<AuthDioFactory>(
   (ref) =>
       (serverUrl, token) => ApiClient(serverUrl: serverUrl, token: token).dio,
+);
+
+/// Builds the Dio client for device-pairing calls at the backend root (not
+/// `/api`). Overridable in tests so pairing flows need no real sockets.
+typedef DevicePairingDioFactory = Dio Function(String serverUrl);
+final devicePairingDioFactoryProvider = Provider<DevicePairingDioFactory>(
+  (ref) =>
+      (serverUrl) => Dio(
+        BaseOptions(
+          baseUrl: normalizePairingServerUrl(serverUrl),
+          connectTimeout: const Duration(seconds: 15),
+          receiveTimeout: const Duration(seconds: 30),
+          headers: {'Accept': 'application/json'},
+        ),
+      ),
 );
 
 class SessionState {
@@ -393,6 +409,43 @@ class SessionNotifier extends StateNotifier<SessionState> {
           mode: sess.mode,
         );
     state = SessionState(session: sess, oauthConfig: state.oauthConfig);
+  }
+
+  /// Completes a six-character device pairing approval by persisting the
+  /// session token the backend returned through the same storage/state path
+  /// as password and OAuth logins.
+  Future<void> completeDevicePairing({
+    required String serverUrl,
+    required PairingApproved approved,
+  }) async {
+    final url = serverUrl.trim();
+    if (url.isEmpty) {
+      throw AppException('server_url_required', 'Enter your server URL first');
+    }
+    final sess = SessionInfo(
+      serverUrl: url,
+      token: approved.token,
+      userName: approved.userName,
+      mode: approved.mode,
+    );
+    await ref
+        .read(secureStoreProvider)
+        .saveSession(
+          serverUrl: sess.serverUrl,
+          token: sess.token,
+          userName: sess.userName,
+          mode: sess.mode,
+        );
+    if (approved.mode == 'apiKey' && !approved.hasApiKey) {
+      state = SessionState(
+        session: sess,
+        oauthConfig: state.oauthConfig,
+        needsApiKey: true,
+        error: 'api_key_required',
+      );
+    } else {
+      state = SessionState(session: sess, oauthConfig: state.oauthConfig);
+    }
   }
 
   /// Erases the app-local account and all swipe sessions for the signed-in
