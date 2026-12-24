@@ -1,3 +1,10 @@
+# [1.24.0](https://github.com/martynvdijke/immich-swipe/compare/v1.23.0...v1.24.0) (2026-12-24)
+
+
+### Features
+
+* **mcp:** add personal MCP server ([#118](https://github.com/martynvdijke/immich-swipe/issues/118)) ([db8ccb9](https://github.com/martynvdijke/immich-swipe/commit/db8ccb976e76f28e26f13083566ee39c59e6440f))
+
 # [1.23.0](https://github.com/martynvdijke/immich-swipe/compare/v1.22.4...v1.23.0) (2026-12-24)
 
 
