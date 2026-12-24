@@ -38,6 +38,14 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // Cast receiver ID defaults to the Default Media Receiver; override
+        // with the CAST_RECEIVER_APP_ID env var or -PCAST_RECEIVER_APP_ID=...
+        val castReceiverAppId = (
+            System.getenv("CAST_RECEIVER_APP_ID")
+                ?: project.findProperty("CAST_RECEIVER_APP_ID") as String?
+                ?: "CC1AD845"
+            ).trim().ifEmpty { "CC1AD845" }
+        resValue("string", "cast_receiver_app_id", castReceiverAppId)
     }
 
     signingConfigs {
@@ -63,6 +71,11 @@ android {
             signingConfig = releaseSigningConfig
         }
     }
+
+    buildFeatures {
+        // Required for the generated cast_receiver_app_id string resource.
+        resValues = true
+    }
 }
 
 kotlin {
@@ -73,4 +86,10 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    // 23.0.0 pulls androidx.mediarouter 1.9.0-beta01, which requires
+    // compileSdk 37 while the Flutter toolchain currently compiles against 36.
+    implementation("com.google.android.gms:play-services-cast-framework:22.3.1")
 }

@@ -5,6 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_card_swiper/flutter_card_swiper.dart';
 import 'package:video_player/video_player.dart';
 import '../../state/providers.dart';
+import '../../core/cast/cast_button.dart';
+import '../../core/cast/cast_link_repository.dart';
+import '../../core/cast/cast_models.dart';
+import '../../core/cast/cast_service.dart';
 import '../settings/settings_screen.dart';
 import '../../models/immich_asset.dart';
 import 'widgets/swipe_card.dart';
@@ -26,10 +30,22 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
   String? _lastAlbumAssignedId;
   String _prefetchKey = '';
 
+  // Cast sender state. Media links are capability URLs minted per review item;
+  // _castSeq guards async link responses so a stale item never replaces the
+  // current one on the TV.
+  CastMediaRequest? _castMedia;
+  String? _castMediaAssetId;
+  String? _castFetchingAssetId;
+  String? _castLinkExpiresAt;
+  int _castSeq = 0;
+
   @override
   void initState() {
     super.initState();
     Future.microtask(() => ref.read(reviewProvider.notifier).loadInitial());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _reconcileCastMedia(force: true);
+    });
   }
 
   @override
@@ -43,6 +59,87 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
   void didUpdateWidget(covariant ReviewScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     WidgetsBinding.instance.addPostFrameCallback((_) => _maybePrefetch());
+  }
+
+  bool _castLinkStillFresh() {
+    final raw = _castLinkExpiresAt;
+    if (raw == null || raw.isEmpty) return true;
+    final expires = DateTime.tryParse(raw);
+    if (expires == null) return true;
+    return expires.isAfter(DateTime.now().toUtc().add(const Duration(seconds: 30)));
+  }
+
+  void _clearCastMedia() {
+    _castSeq++;
+    _castFetchingAssetId = null;
+    _castMediaAssetId = null;
+    _castLinkExpiresAt = null;
+    if (_castMedia != null && mounted) {
+      setState(() => _castMedia = null);
+    } else {
+      _castMedia = null;
+    }
+    ref.read(castControllerProvider.notifier).setMedia(null);
+  }
+
+  /// Ensures the app-level Cast service has a media request for the current
+  /// review item. When connected the service reloads immediately; when not
+  /// connected the request is remembered and loaded on connect. Async results
+  /// are guarded by [_castSeq] so stale links never win.
+  Future<void> _reconcileCastMedia({bool force = false}) async {
+    if (!mounted) return;
+    final castState = ref.read(castControllerProvider);
+    if (!castState.available) return;
+    final review = ref.read(reviewProvider);
+    if (review.assets.isEmpty) {
+      _clearCastMedia();
+      return;
+    }
+    final asset = review.assets.first;
+    final ready = _castMedia != null && _castMediaAssetId == asset.id;
+    if (ready && (!force || _castLinkStillFresh())) return;
+    if (!force && _castFetchingAssetId == asset.id) return;
+
+    final seq = ++_castSeq;
+    _castFetchingAssetId = asset.id;
+    _castMediaAssetId = asset.id;
+    _castLinkExpiresAt = null;
+    if (_castMedia != null) {
+      setState(() => _castMedia = null);
+    }
+    ref.read(castControllerProvider.notifier).setMedia(null);
+
+    try {
+      final link = await ref
+          .read(castLinkRepositoryProvider)
+          .createLink(assetId: asset.id, kind: asset.isVideo ? 'video' : 'photo');
+      if (!mounted || seq != _castSeq) return;
+      final current = ref.read(reviewProvider);
+      if (current.assets.isEmpty || current.assets.first.id != asset.id) return;
+      final request = CastMediaRequest(
+        url: link.url,
+        contentType: link.contentType,
+        title: asset.originalFileName.isNotEmpty ? asset.originalFileName : link.title,
+        subtitle: _formatDate(asset.fileCreatedAt),
+        isVideo: asset.isVideo,
+      );
+      _castFetchingAssetId = null;
+      _castLinkExpiresAt = link.expiresAt;
+      setState(() => _castMedia = request);
+      ref.read(castControllerProvider.notifier).setMedia(request);
+    } catch (_) {
+      if (!mounted || seq != _castSeq) return;
+      _castFetchingAssetId = null;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not prepare Cast playback')),
+      );
+    }
+  }
+
+  void _scheduleCastSync({bool force = false}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _reconcileCastMedia(force: force);
+    });
   }
 
   void _maybePrefetch() {
@@ -321,8 +418,31 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
     // FIX: deck loads asynchronously AFTER mount, so didChangeDependencies alone
     // never re-ran the prefetch and no thumbnail was ever requested. React to
     // every deck change instead (post-frame keeps build side-effect free).
-    ref.listen(reviewProvider, (_, _) {
+    ref.listen(reviewProvider, (previous, next) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _maybePrefetch());
+      final oldId = previous?.assets.isNotEmpty == true ? previous!.assets.first.id : null;
+      final newId = next.assets.isNotEmpty ? next.assets.first.id : null;
+      if (oldId != newId) {
+        _scheduleCastSync();
+      }
+    });
+    ref.listen<CastState>(castControllerProvider, (previous, next) {
+      final wasConnected = previous?.isConnected ?? false;
+      if (next.isConnected && !wasConnected) {
+        _scheduleCastSync(force: true);
+      } else if (!next.isConnected && wasConnected) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _clearCastMedia();
+        });
+      } else if (next.available && previous?.available != true && !next.isConnected) {
+        _scheduleCastSync(force: true);
+      }
+    });
+    ref.listen(sessionProvider, (previous, next) {
+      if (previous?.session != null && next.session == null) {
+        _clearCastMedia();
+        unawaited(ref.read(castControllerProvider.notifier).disconnect());
+      }
     });
 
     final scheme = Theme.of(context).colorScheme;
@@ -361,6 +481,7 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
               ),
           ]),
           actions: [
+            CastButton(media: _castMedia),
             IconButton(
               key: const Key('open-settings-button'),
               onPressed: () => Navigator.of(context).push(
