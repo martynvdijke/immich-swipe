@@ -1,3 +1,10 @@
+# [1.26.0](https://github.com/martynvdijke/immich-swipe/compare/v1.25.0...v1.26.0) (2026-12-24)
+
+
+### Features
+
+* **cast:** add Chromecast support for review ([#120](https://github.com/martynvdijke/immich-swipe/issues/120)) ([5cb06c7](https://github.com/martynvdijke/immich-swipe/commit/5cb06c7da3adb8146a0b4085432680528e822a49))
+
 # [1.25.0](https://github.com/martynvdijke/immich-swipe/compare/v1.24.0...v1.25.0) (2026-12-24)
 
 
