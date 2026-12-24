@@ -516,6 +516,7 @@ type Server struct {
 	accounts   *AccountStore
 	stats      *StatsStore
 	deviceAuth *DeviceAuthStore
+	castLinks  *CastLinkStore
 	transport  http.RoundTripper // optional instrumented transport for the reverse proxy
 	// In-progress OAuth logins (state -> pending) and single-use browser
 	// handoff codes (code -> session), both short-lived and in-memory only.
@@ -543,6 +544,7 @@ func NewServer(cfg Config) *Server {
 	s.session = NewSessionStore(cfg.SessionDBFile)
 	s.accounts = NewAccountStore(s.session.db, cfg.Users, cfg.ServerURL)
 	s.deviceAuth = NewDeviceAuthStore(s.session.db)
+	s.castLinks = NewCastLinkStore()
 	s.ensureDemoAccount()
 	// Push settings and device tokens share the same SQLite handle. Without a
 	// database push is unavailable rather than lost on restart.
@@ -689,6 +691,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// bearer (never a Swipe session) and registered before the /api/ proxy
 		// catch-all so it is served locally and never proxied to Immich.
 		s.mcpHandler(w, r)
+
+	case path == "/api/cast/media-links":
+		// Authenticated mint for a short-lived public cast capability URL.
+		// Registered before the /api/ proxy catch-all so it is served locally.
+		s.authMiddleware(http.HandlerFunc(s.castMediaLinkHandler)).ServeHTTP(w, r)
+
+	case strings.HasPrefix(path, "/cast/media/"):
+		// Public, capability-token-gated cast media stream (no swipe session
+		// cookie needed; Chromecast fetches it directly).
+		s.castMediaProxyHandler(w, r)
 
 	case strings.HasPrefix(path, "/api/"):
 		s.authMiddleware(http.HandlerFunc(s.proxyHandler)).ServeHTTP(w, r)
