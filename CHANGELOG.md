@@ -1,3 +1,10 @@
+# [1.25.0](https://github.com/martynvdijke/immich-swipe/compare/v1.24.0...v1.25.0) (2026-12-24)
+
+
+### Features
+
+* **auth:** add 6-character device pairing login ([#119](https://github.com/martynvdijke/immich-swipe/issues/119)) ([6dfb161](https://github.com/martynvdijke/immich-swipe/commit/6dfb161fc4b6f594591dc09e46d1ce4537e99672))
+
 # [1.24.0](https://github.com/martynvdijke/immich-swipe/compare/v1.23.0...v1.24.0) (2026-12-24)
 
 
