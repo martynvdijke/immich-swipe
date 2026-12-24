@@ -1,5 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Chromecast discovery and session state via the Cast SDK. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <!-- Android 13+ asks the user before an app may post notifications; the
          prompt is raised when the user enables notifications in Settings. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -43,6 +46,11 @@
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_icon"
             android:resource="@mipmap/ic_launcher" />
+        <!-- Cast SDK options provider; receiver ID is generated from
+             CAST_RECEIVER_APP_ID (default CC1AD845, the Default Media Receiver). -->
+        <meta-data
+            android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
+            android:value="xyz.vandijke.immich_swipe.cast.CastOptionsProvider" />
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and
