@@ -1,3 +1,10 @@
+## [1.27.2](https://github.com/martynvdijke/immich-swipe/compare/v1.27.1...v1.27.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **deps:** update dependency com.google.android.gms:play-services-cast-framework to v23 ([b3bf4ad](https://github.com/martynvdijke/immich-swipe/commit/b3bf4adb0f5142d637a35d0f0bd38bc03dc40057))
+
 ## [1.27.1](https://github.com/martynvdijke/immich-swipe/compare/v1.27.0...v1.27.1) (2026-12-25)
 
 # [1.27.0](https://github.com/martynvdijke/immich-swipe/compare/v1.26.0...v1.27.0) (2026-12-25)
