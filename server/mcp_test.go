@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -601,5 +603,477 @@ func TestMCP_ExistingRoutesUnchanged(t *testing.T) {
 	srv.ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("MCP with session cookie: expected 200, got %d: %s", rr.Code, rr.Body.String())
+	}
+}
+
+// ─── Opt-in MCP write tools ────────────────────────────────────────────────
+
+type mcpUpstreamRequest struct {
+	Method   string
+	Path     string
+	APIKey   string
+	Auth     string
+	Body     string
+	MimeType string
+}
+
+type mcpFakeImmich struct {
+	*httptest.Server
+	mu      sync.Mutex
+	status  int
+	records []mcpUpstreamRequest
+}
+
+func newMCPFakeImmich(t *testing.T) *mcpFakeImmich {
+	t.Helper()
+	f := &mcpFakeImmich{status: http.StatusOK}
+	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		f.mu.Lock()
+		f.records = append(f.records, mcpUpstreamRequest{
+			Method:   r.Method,
+			Path:     r.URL.RequestURI(),
+			APIKey:   r.Header.Get("x-api-key"),
+			Auth:     r.Header.Get("Authorization"),
+			Body:     string(body),
+			MimeType: r.Header.Get("Content-Type"),
+		})
+		status := f.status
+		f.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	t.Cleanup(f.Close)
+	return f
+}
+
+func (f *mcpFakeImmich) setStatus(status int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.status = status
+}
+
+func (f *mcpFakeImmich) snapshot() []mcpUpstreamRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]mcpUpstreamRequest, len(f.records))
+	copy(out, f.records)
+	return out
+}
+
+func mcpToolNames(t *testing.T, srv *Server) map[string]bool {
+	t.Helper()
+	rr := mcpPostJSON(t, srv, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+	if rr.Code != http.StatusOK {
+		t.Fatalf("tools/list: expected 200, got %d: %s", rr.Code, rr.Body.String())
+	}
+	env := decodeMCPTestEnvelope(t, rr)
+	if env.Error != nil {
+		t.Fatalf("tools/list error: %+v", env.Error)
+	}
+	var list struct {
+		Tools []struct {
+			Name string `json:"name"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(env.Result, &list); err != nil {
+		t.Fatalf("invalid tools/list result: %v", err)
+	}
+	names := make(map[string]bool, len(list.Tools))
+	for _, tool := range list.Tools {
+		names[tool.Name] = true
+	}
+	return names
+}
+
+func newMCPWriteFixture(t *testing.T, selectorUser string) (*Server, *mcpFakeImmich) {
+	t.Helper()
+	up := newMCPFakeImmich(t)
+	cfg := Config{
+		ServerURL:           up.URL,
+		MCPWrites:           true,
+		MCPAccountServerURL: up.URL,
+		MCPAccountUserName:  selectorUser,
+	}
+	srv := newMCPTestServer(t, cfg)
+	srv.accounts.SetPassword(up.URL, "Alice", "alice-secret-api-key", "alice-secret-password")
+	srv.accounts.SetPassword(up.URL, "Bob", "bob-secret-api-key", "bob-secret-password")
+	srv.accounts.SetEmail(up.URL, "Alice", "alice@private.example")
+	return srv, up
+}
+
+func assertNoSecrets(t *testing.T, label, body string) {
+	t.Helper()
+	for _, secret := range []string{
+		"alice-secret-api-key",
+		"bob-secret-api-key",
+		"alice-secret-password",
+		"bob-secret-password",
+		"alice@private.example",
+		"pbkdf2$",
+	} {
+		if strings.Contains(body, secret) {
+			t.Fatalf("%s leaked %q: %s", label, secret, body)
+		}
+	}
+}
+
+func TestMCPWrites_EnvGateParsing(t *testing.T) {
+	truthy := []string{"1", "true", "TRUE", " yes ", "Enabled", "enabled"}
+	for _, v := range truthy {
+		if !envMCPWritesEnabled(v) {
+			t.Fatalf("expected %q to enable writes", v)
+		}
+	}
+	falsy := []string{"", "0", "false", "no", "on", "random", " enabled! "}
+	for _, v := range falsy {
+		if envMCPWritesEnabled(v) {
+			t.Fatalf("expected %q to keep writes disabled", v)
+		}
+	}
+}
+
+func TestMCPWrites_LoadConfigSelectors(t *testing.T) {
+	t.Setenv("MCP_TOKEN", "token-1")
+	t.Setenv("MCP_WRITES", "enabled")
+	t.Setenv("MCP_ACCOUNT_SERVER_URL", " http://immich.example ")
+	t.Setenv("MCP_ACCOUNT_USER_NAME", " Alice ")
+	cfg := loadConfig()
+	if !cfg.MCPWrites || cfg.MCPAccountServerURL != "http://immich.example" || cfg.MCPAccountUserName != "Alice" {
+		t.Fatalf("unexpected MCP config: %+v", cfg)
+	}
+}
+
+func TestMCPWrites_GateOffHidesAndDeniesWrites(t *testing.T) {
+	up := newMCPFakeImmich(t)
+	// Selectors and a valid account exist, but the write gate is off.
+	srv := newMCPTestServer(t, Config{
+		ServerURL:           up.URL,
+		MCPWrites:           false,
+		MCPAccountServerURL: up.URL,
+		MCPAccountUserName:  "Alice",
+	})
+	srv.accounts.SetPassword(up.URL, "Alice", "alice-secret-api-key", "pw")
+
+	names := mcpToolNames(t, srv)
+	for _, writeTool := range []string{"keep_asset", "trash_asset", "restore_asset", "favorite_asset"} {
+		if names[writeTool] {
+			t.Fatalf("write tool %q must be omitted when MCP_WRITES is off", writeTool)
+		}
+	}
+	if len(names) != 5 {
+		t.Fatalf("expected only 5 read tools, got %v", names)
+	}
+
+	for _, writeTool := range []string{"keep_asset", "trash_asset", "restore_asset", "favorite_asset"} {
+		rr := mcpPostJSON(t, srv, map[string]any{
+			"jsonrpc": "2.0",
+			"id":      1,
+			"method":  "tools/call",
+			"params":  map[string]any{"name": writeTool, "arguments": map[string]any{"assetId": "asset-1"}},
+		})
+		if rr.Code != http.StatusOK {
+			t.Fatalf("%s: expected HTTP 200, got %d", writeTool, rr.Code)
+		}
+		env := decodeMCPTestEnvelope(t, rr)
+		if env.Error == nil || env.Error.Code != -32602 || !strings.Contains(env.Error.Message, "unknown tool") {
+			t.Fatalf("%s: expected unknown-tool RPC error, got %+v body=%s", writeTool, env.Error, rr.Body.String())
+		}
+	}
+	if got := len(up.snapshot()); got != 0 {
+		t.Fatalf("gate off must not call upstream, got %d requests", got)
+	}
+	srv.stats.Snapshot()
+	kept, deleted, users, _ := srv.stats.Snapshot()
+	if kept != 0 || deleted != 0 || len(users) != 0 {
+		t.Fatalf("gate off must not update stats: kept=%d deleted=%d users=%d", kept, deleted, len(users))
+	}
+}
+
+func TestMCPWrites_MissingOrInvalidBindingOmitsToolsAndErrors(t *testing.T) {
+	cases := []struct {
+		name        string
+		serverURL   func(up *mcpFakeImmich) string
+		userName    string
+		noAPIKey    bool
+		wantMessage string
+	}{
+		{"missing selectors", func(*mcpFakeImmich) string { return "" }, "", false, "not configured"},
+		{"missing server url", func(*mcpFakeImmich) string { return "" }, "Alice", false, "not configured"},
+		{"missing user name", func(up *mcpFakeImmich) string { return up.URL }, "", false, "not configured"},
+		{"unknown account", func(up *mcpFakeImmich) string { return up.URL }, "Nobody", false, "not found"},
+		{"account without api key", func(up *mcpFakeImmich) string { return up.URL }, "NoKey", true, "no Immich API key"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			up := newMCPFakeImmich(t)
+			srv := newMCPTestServer(t, Config{
+				ServerURL:           up.URL,
+				MCPWrites:           true,
+				MCPAccountServerURL: tc.serverURL(up),
+				MCPAccountUserName:  tc.userName,
+			})
+			if tc.userName == "Alice" || tc.userName == "" {
+				srv.accounts.SetPassword(up.URL, "Alice", "alice-secret-api-key", "pw")
+			}
+			if tc.noAPIKey {
+				srv.accounts.SetPassword(up.URL, "NoKey", "", "pw")
+			}
+			names := mcpToolNames(t, srv)
+			if len(names) != 5 {
+				t.Fatalf("expected write tools omitted, got %v", names)
+			}
+			for _, writeTool := range []string{"keep_asset", "trash_asset", "restore_asset", "favorite_asset"} {
+				if names[writeTool] {
+					t.Fatalf("write tool %q must be omitted without a valid bound account", writeTool)
+				}
+			}
+			sc, isErr, text, rawBody := mcpCallTool(t, srv, "trash_asset", map[string]any{"assetId": "asset-1"})
+			if !isErr {
+				t.Fatalf("expected tool error, got %+v", sc)
+			}
+			if !strings.Contains(text, tc.wantMessage) {
+				t.Fatalf("expected error containing %q, got %q", tc.wantMessage, text)
+			}
+			assertNoSecrets(t, "binding error", rawBody)
+			if got := len(up.snapshot()); got != 0 {
+				t.Fatalf("invalid binding must not call upstream, got %d requests", got)
+			}
+		})
+	}
+}
+
+func TestMCPWrites_SuccessAndScopedAccount(t *testing.T) {
+	srv, up := newMCPWriteFixture(t, "Alice")
+
+	names := mcpToolNames(t, srv)
+	for _, writeTool := range []string{"keep_asset", "trash_asset", "restore_asset", "favorite_asset"} {
+		if !names[writeTool] {
+			t.Fatalf("expected write tool %q in tools/list: %v", writeTool, names)
+		}
+	}
+	if len(names) != 9 {
+		t.Fatalf("expected 9 tools (5 read + 4 write), got %v", names)
+	}
+
+	// keep_asset updates only the bound account's kept counter and does not call Immich.
+	sc, isErr, text, rawBody := mcpCallTool(t, srv, "keep_asset", map[string]any{"assetId": "asset-keep-1"})
+	if isErr {
+		t.Fatalf("keep_asset failed: %s", text)
+	}
+	if sc["assetId"] != "asset-keep-1" || sc["kept"] != true || sc["immichModified"] != false {
+		t.Fatalf("unexpected keep result: %+v", sc)
+	}
+	assertNoSecrets(t, "keep_asset", rawBody)
+	if got := len(up.snapshot()); got != 0 {
+		t.Fatalf("keep_asset must not call Immich, got %d requests", got)
+	}
+
+	// trash_asset
+	sc, isErr, text, rawBody = mcpCallTool(t, srv, "trash_asset", map[string]any{"assetId": "asset-trash-1"})
+	if isErr {
+		t.Fatalf("trash_asset failed: %s", text)
+	}
+	if sc["trashed"] != true || sc["action"] != "trash" {
+		t.Fatalf("unexpected trash result: %+v", sc)
+	}
+	assertNoSecrets(t, "trash_asset", rawBody)
+
+	// restore_asset
+	sc, isErr, text, rawBody = mcpCallTool(t, srv, "restore_asset", map[string]any{"assetId": "asset-restore-1"})
+	if isErr {
+		t.Fatalf("restore_asset failed: %s", text)
+	}
+	if sc["restored"] != true || sc["action"] != "restore" {
+		t.Fatalf("unexpected restore result: %+v", sc)
+	}
+	assertNoSecrets(t, "restore_asset", rawBody)
+
+	// favorite_asset
+	sc, isErr, text, rawBody = mcpCallTool(t, srv, "favorite_asset", map[string]any{"assetId": "asset-fav-1"})
+	if isErr {
+		t.Fatalf("favorite_asset failed: %s", text)
+	}
+	if sc["isFavorite"] != true || sc["action"] != "favorite" {
+		t.Fatalf("unexpected favorite result: %+v", sc)
+	}
+	assertNoSecrets(t, "favorite_asset", rawBody)
+
+	records := up.snapshot()
+	if len(records) != 3 {
+		t.Fatalf("expected 3 upstream calls, got %d: %+v", len(records), records)
+	}
+	want := []struct {
+		method string
+		path   string
+		body   string
+	}{
+		{http.MethodDelete, "/api/assets", `{"force":false,"ids":["asset-trash-1"]}`},
+		{http.MethodPost, "/api/trash/restore/assets", `{"ids":["asset-restore-1"]}`},
+		{http.MethodPut, "/api/assets/asset-fav-1", `{"isFavorite":true}`},
+	}
+	for i, w := range want {
+		rec := records[i]
+		if rec.Method != w.method || rec.Path != w.path {
+			t.Fatalf("upstream call %d: got %s %s, want %s %s", i, rec.Method, rec.Path, w.method, w.path)
+		}
+		if rec.Body != w.body {
+			t.Fatalf("upstream call %d body: got %q, want %q", i, rec.Body, w.body)
+		}
+		if rec.APIKey != "alice-secret-api-key" {
+			t.Fatalf("upstream call %d did not use bound Alice key (got %q)", i, rec.APIKey)
+		}
+		if rec.Auth != "" {
+			t.Fatalf("upstream call %d leaked Authorization header: %q", i, rec.Auth)
+		}
+		if !strings.HasPrefix(rec.MimeType, "application/json") {
+			t.Fatalf("upstream call %d content-type = %q", i, rec.MimeType)
+		}
+	}
+	// Cross-account denial: the bound account's key is used, never Bob's.
+	for i, rec := range records {
+		if strings.Contains(rec.APIKey, "bob-secret") || strings.Contains(rec.Body, "bob-secret") {
+			t.Fatalf("upstream call %d used another account's credentials", i)
+		}
+	}
+
+	kept, deleted, users, _ := srv.stats.Snapshot()
+	if kept != 2 || deleted != 0 {
+		t.Fatalf("expected kept=2 deleted=0, got kept=%d deleted=%d", kept, deleted)
+	}
+	if len(users) != 1 || users[0].UserName != "Alice" || users[0].ServerURL != up.URL {
+		t.Fatalf("stats must be scoped to bound account, got %+v", users)
+	}
+}
+
+func TestMCPWrites_CrossAccountFieldsRejected(t *testing.T) {
+	srv, up := newMCPWriteFixture(t, "Bob")
+
+	// Attempts to override the bound account via tool arguments are rejected.
+	badArgs := []map[string]any{
+		{"assetId": "asset-1", "userName": "Alice"},
+		{"assetId": "asset-1", "serverUrl": up.URL},
+		{"assetId": "asset-1", "apiKey": "alice-secret-api-key"},
+		{"assetId": "asset-1", "account": "Alice"},
+	}
+	for _, args := range badArgs {
+		sc, isErr, text, rawBody := mcpCallTool(t, srv, "trash_asset", args)
+		if !isErr {
+			t.Fatalf("expected rejection for %+v, got %+v", args, sc)
+		}
+		if !strings.Contains(text, "unknown field") {
+			t.Fatalf("expected unknown field error for %+v, got %q", args, text)
+		}
+		assertNoSecrets(t, "cross-account args", rawBody+" "+text)
+	}
+	if got := len(up.snapshot()); got != 0 {
+		t.Fatalf("rejected args must not call upstream, got %d", got)
+	}
+
+	// A valid call still uses only Bob (the configured account).
+	if _, isErr, text, _ := mcpCallTool(t, srv, "favorite_asset", map[string]any{"assetId": "asset-1"}); isErr {
+		t.Fatalf("favorite_asset failed: %s", text)
+	}
+	records := up.snapshot()
+	if len(records) != 1 || records[0].APIKey != "bob-secret-api-key" {
+		t.Fatalf("expected Bob key for bound account, got %+v", records)
+	}
+}
+
+func TestMCPWrites_InvalidArgs(t *testing.T) {
+	srv, up := newMCPWriteFixture(t, "Alice")
+	longID := strings.Repeat("a", 129)
+	cases := []struct {
+		name string
+		args any
+		want string
+	}{
+		{"missing arguments", nil, "arguments"},
+		{"missing assetId", map[string]any{}, "assetId is required"},
+		{"empty assetId", map[string]any{"assetId": ""}, "assetId is required"},
+		{"whitespace assetId", map[string]any{"assetId": "   "}, "invalid assetId"},
+		{"path traversal", map[string]any{"assetId": "../etc/passwd"}, "invalid assetId"},
+		{"slash", map[string]any{"assetId": "asset/1"}, "invalid assetId"},
+		{"dot", map[string]any{"assetId": "asset.1"}, "invalid assetId"},
+		{"query", map[string]any{"assetId": "asset?x=1"}, "invalid assetId"},
+		{"too long", map[string]any{"assetId": longID}, "invalid assetId"},
+		{"leading hyphen", map[string]any{"assetId": "-asset"}, "invalid assetId"},
+		{"wrong type", map[string]any{"assetId": 123}, "invalid tool arguments"},
+		{"non-object", "asset-1", "invalid tool arguments"},
+		{"unknown field", map[string]any{"assetId": "asset-1", "extra": true}, "unknown field"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			sc, isErr, text, rawBody := mcpCallTool(t, srv, "trash_asset", tc.args)
+			if !isErr {
+				t.Fatalf("expected error, got %+v", sc)
+			}
+			if !strings.Contains(text, tc.want) {
+				t.Fatalf("expected error containing %q, got %q", tc.want, text)
+			}
+			assertNoSecrets(t, "invalid args", rawBody+" "+text)
+		})
+	}
+	if got := len(up.snapshot()); got != 0 {
+		t.Fatalf("invalid args must not call upstream, got %d", got)
+	}
+}
+
+func TestMCPWrites_UpstreamErrorMapping(t *testing.T) {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusInternalServerError} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			srv, up := newMCPWriteFixture(t, "Alice")
+			up.setStatus(status)
+
+			for _, writeTool := range []string{"trash_asset", "restore_asset", "favorite_asset"} {
+				sc, isErr, text, rawBody := mcpCallTool(t, srv, writeTool, map[string]any{"assetId": "asset-1"})
+				if !isErr {
+					t.Fatalf("%s: expected error for upstream %d, got %+v", writeTool, status, sc)
+				}
+				if !strings.Contains(text, "immich") || !strings.Contains(text, statusString(status)) {
+					t.Fatalf("%s: expected mapped status %d in %q", writeTool, status, text)
+				}
+				assertNoSecrets(t, writeTool, rawBody+" "+text)
+			}
+			kept, deleted, users, _ := srv.stats.Snapshot()
+			if kept != 0 || deleted != 0 || len(users) != 0 {
+				t.Fatalf("failed upstream must not update stats: kept=%d deleted=%d users=%d", kept, deleted, len(users))
+			}
+			if len(up.snapshot()) != 3 {
+				t.Fatalf("expected each tool to attempt upstream once")
+			}
+		})
+	}
+}
+
+func statusString(status int) string {
+	switch status {
+	case http.StatusUnauthorized:
+		return "401"
+	case http.StatusForbidden:
+		return "403"
+	case http.StatusNotFound:
+		return "404"
+	case http.StatusInternalServerError:
+		return "500"
+	default:
+		return ""
+	}
+}
+
+func TestMCPWrites_ReadToolsStillWork(t *testing.T) {
+	srv, _ := newMCPWriteFixture(t, "Alice")
+	sc, isErr, text, rawBody := mcpCallTool(t, srv, "list_accounts", map[string]any{})
+	if isErr {
+		t.Fatalf("list_accounts failed: %s", text)
+	}
+	if sc["total"] != float64(2) {
+		t.Fatalf("expected 2 accounts, got %+v", sc)
+	}
+	assertNoSecrets(t, "list_accounts", rawBody)
+
+	if _, isErr, text, _ := mcpCallTool(t, srv, "get_health", nil); isErr {
+		t.Fatalf("get_health failed: %s", text)
 	}
 }

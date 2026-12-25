@@ -74,9 +74,14 @@ type Config struct {
 	DemoUserServerURL string // "" = fall back to ServerURL
 	DemoUserEmail     string
 
-	// MCPToken is the bearer token for the read-only personal MCP endpoint at
-	// /api/mcp. Empty disables the endpoint (requests get 401).
-	MCPToken string
+	// MCPToken is the bearer token for the personal MCP endpoint at /api/mcp.
+	// Empty disables the endpoint (requests get 401). Read-only tools are always
+	// available; mutating tools are opt-in via MCP_WRITES and are scoped to one
+	// stored account selected by MCPAccountServerURL + MCPAccountUserName.
+	MCPToken            string
+	MCPWrites           bool
+	MCPAccountServerURL string
+	MCPAccountUserName  string
 
 	Users []UserConfig
 }
@@ -114,7 +119,10 @@ func loadConfig() Config {
 		DemoUserServerURL: strings.TrimSpace(os.Getenv("DEMO_USER_SERVER_URL")),
 		DemoUserEmail:     strings.TrimSpace(os.Getenv("DEMO_USER_EMAIL")),
 
-		MCPToken: strings.TrimSpace(os.Getenv("MCP_TOKEN")),
+		MCPToken:            strings.TrimSpace(os.Getenv("MCP_TOKEN")),
+		MCPWrites:           envMCPWritesEnabled(os.Getenv("MCP_WRITES")),
+		MCPAccountServerURL: strings.TrimSpace(os.Getenv("MCP_ACCOUNT_SERVER_URL")),
+		MCPAccountUserName:  strings.TrimSpace(os.Getenv("MCP_ACCOUNT_USER_NAME")),
 	}
 	for i := 1; ; i++ {
 		// Primary naming: IMMICH_API_KEY_<N>_NAME / IMMICH_API_KEY_<N>_KEY
@@ -152,6 +160,17 @@ func envBool(key string, fallback bool) bool {
 	}
 	switch v {
 	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
+}
+
+// envMCPWritesEnabled parses the opt-in MCP_WRITES gate. Only the explicit
+// truthy values 1, true, yes and enabled (case-insensitive) enable writes.
+func envMCPWritesEnabled(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "1", "true", "yes", "enabled":
 		return true
 	default:
 		return false

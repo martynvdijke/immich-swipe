@@ -109,7 +109,9 @@ Every person signs in with a **Swipe account**. Anyone signed in can set or chan
 
 Optional runtime variables:
 - `TRMNL_STATS_FILE` — path to persist keep/delete counters (see below)
-- `MCP_TOKEN` — bearer token for the read-only personal MCP server at `POST /api/mcp` (see [Option E](#option-e-personal-mcp-server-read-only)); unset disables the endpoint
+- `MCP_TOKEN` — bearer token for the personal MCP server at `POST /api/mcp` (see [Option E](#option-e-personal-mcp-server-read-only-by-default)); unset disables the endpoint
+- `MCP_WRITES` — opt-in write gate for MCP (`1`, `true`, `yes` or `enabled`, case-insensitive); unset/false keeps MCP read-only
+- `MCP_ACCOUNT_SERVER_URL` + `MCP_ACCOUNT_USER_NAME` — bind MCP writes to one stored Swipe account (must exist and have an Immich API key); both required before write tools are exposed
 - `IMMICH_SESSIONS_DB` — path to a SQLite file that persists login sessions across restarts (see [Session persistence](#session-persistence))
 - `SWIPE_PUBLIC_URL` — external base URL of this instance (e.g. `https://swipe.example.com`); only needed for SSO login behind a reverse proxy when the request-derived callback URL is wrong
 - `LEGAL_*` — operator identity/contact shown on the public legal pages (see [Privacy, legal and Google Play](#privacy-legal-and-google-play))
@@ -160,9 +162,9 @@ services:
 
 > **Single-instance assumption:** counters are local to one server instance. Do not run multiple replicas behind a load balancer or the totals will diverge.
 
-### Option E: Personal MCP server (read-only)
+### Option E: Personal MCP server (read-only by default)
 
-Immich Swipe exposes a read-only personal [Model Context Protocol](https://modelcontextprotocol.io/) server over Streamable HTTP at `POST /api/mcp` (JSON-RPC 2.0, `2024-11-05` through `2025-11-25` protocol revisions). It authenticates with its own bearer token (`MCP_TOKEN`) — no Swipe session, cookie or Immich credential is required or accepted, and it never proxies to Immich or changes any state.
+Immich Swipe exposes a personal [Model Context Protocol](https://modelcontextprotocol.io/) server over Streamable HTTP at `POST /api/mcp` (JSON-RPC 2.0, `2024-11-05` through `2025-11-25` protocol revisions). It authenticates with its own bearer token (`MCP_TOKEN`) — no Swipe session or cookie is accepted. By default it is read-only and never proxies to Immich or changes any state; optional narrow write tools are off unless explicitly enabled and scoped to one stored account (see below).
 
 Enable it by setting a secret token:
 
@@ -181,6 +183,27 @@ Available read-only tools:
 | `count_push_devices` | Registered Android push device counts (total/enabled/disabled/by platform) — never tokens or device names |
 | `get_health` | Server status, version, database configured and push availability |
 | `get_config` | Non-secret configuration: default server URL, version, persistence flags, push/demo flags |
+
+#### Optional account-scoped write tools
+
+Writes are opt-in and require **all** of:
+
+```bash
+MCP_WRITES=enabled                 # 1 | true | yes | enabled (case-insensitive)
+MCP_ACCOUNT_SERVER_URL=https://immich.example.com
+MCP_ACCOUNT_USER_NAME=Alice        # must match an existing stored Swipe account with an Immich API key
+```
+
+When the gate is off, or the selector is missing/invalid/points at an account without an Immich API key, write tools are omitted from `tools/list` and calls fail with a clear error (gate off returns an unknown-tool error). The static `MCP_TOKEN` therefore never gains write powers unless the operator explicitly opts in and binds a single account. Account selectors and credentials are never accepted as tool arguments and never returned in output.
+
+| Tool | Effect |
+|---|---|
+| `keep_asset` | Record a keep in the swipe counters for the bound account (mirrors the app's local keep action; no Immich mutation) |
+| `trash_asset` | Move the asset to Immich trash (`DELETE /api/assets`, `force:false`) and increment the bound account's deleted counter |
+| `restore_asset` | Restore the asset from trash (`POST /api/trash/restore/assets`) and decrement the bound account's deleted counter |
+| `favorite_asset` | Mark the asset as favorite (`PUT /api/assets/{id}`, `isFavorite:true`) and increment the bound account's kept counter |
+
+All write tools take only `assetId` (letters, digits, underscore or hyphen; max 128 chars) and call Immich with the bound account's stored API key (never logged or returned). Excluded on purpose: arbitrary Immich proxy writes, account deletion, credential/API-key/email/password/session changes, admin settings/secrets, push test endpoints, cast-link minting and any raw/unrestricted Immich API access.
 
 Example OpenCode remote MCP configuration:
 
