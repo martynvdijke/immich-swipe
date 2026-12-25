@@ -1,15 +1,18 @@
 package main
 
-// Read-only personal MCP (Model Context Protocol) server over Streamable HTTP.
+// Personal MCP (Model Context Protocol) server over Streamable HTTP.
 //
 // Endpoint: POST /api/mcp
 // Auth:     Authorization: Bearer $MCP_TOKEN (constant-time compared; no Swipe
 //           session or Immich credentials involved)
 //
-// The server exposes only non-secret, read-only views of this Swipe instance:
-// swipe counters, account identities (never passwords/API keys/email), push
-// device counts, health and non-secret configuration. It never proxies to
-// Immich and never mutates state.
+// Read-only tools are always exposed: swipe counters, account identities
+// (never passwords/API keys/email), push device counts, health and non-secret
+// configuration. When MCP_WRITES is explicitly enabled and a single stored
+// account is bound via MCP_ACCOUNT_SERVER_URL + MCP_ACCOUNT_USER_NAME, a narrow
+// set of asset actions (keep/trash/restore/favorite) is also exposed using that
+// account's stored Immich API key. There is no arbitrary Immich proxy write,
+// no account/credential/session management and no secret exposure.
 
 import (
 	"crypto/sha256"
@@ -214,14 +217,14 @@ func (s *Server) mcpDispatch(req mcpRPCRequest, protocol string) (any, *mcpRPCEr
 				"name":    mcpServerName,
 				"version": mcpServerVersion,
 			},
-			"instructions": "Read-only access to this Immich Swipe instance. Use get_swipe_stats for aggregate keep/delete counters (global and per account), list_accounts for local account identities (never passwords, API keys or email), count_push_devices for aggregate push device counts, get_health for server status and get_config for non-secret configuration. This server cannot modify anything and never proxies to Immich.",
+			"instructions": s.mcpInstructions(),
 		}, nil
 
 	case "ping":
 		return map[string]any{}, nil
 
 	case "tools/list":
-		return map[string]any{"tools": mcpToolDefinitions()}, nil
+		return map[string]any{"tools": s.mcpAvailableTools()}, nil
 
 	case "tools/call":
 		var params struct {
@@ -231,14 +234,24 @@ func (s *Server) mcpDispatch(req mcpRPCRequest, protocol string) (any, *mcpRPCEr
 		if err := json.Unmarshal(req.Params, &params); err != nil || params.Name == "" {
 			return nil, &mcpRPCError{Code: -32602, Message: "tools/call requires a tool name"}
 		}
-		if !mcpToolExists(params.Name) {
-			return nil, &mcpRPCError{Code: -32602, Message: fmt.Sprintf("unknown tool: %s", params.Name)}
+		if mcpReadToolExists(params.Name) {
+			result, err := s.mcpCallTool(params.Name, params.Arguments)
+			if err != nil {
+				return mcpToolErrorResult(err.Error()), nil
+			}
+			return mcpToolResult(result), nil
 		}
-		result, err := s.mcpCallTool(params.Name, params.Arguments)
-		if err != nil {
-			return mcpToolErrorResult(err.Error()), nil
+		if mcpWriteToolExists(params.Name) {
+			if !s.config.MCPWrites {
+				return nil, &mcpRPCError{Code: -32602, Message: fmt.Sprintf("unknown tool: %s", params.Name)}
+			}
+			result, err := s.mcpCallWriteTool(params.Name, params.Arguments)
+			if err != nil {
+				return mcpToolErrorResult(err.Error()), nil
+			}
+			return mcpToolResult(result), nil
 		}
-		return mcpToolResult(result), nil
+		return nil, &mcpRPCError{Code: -32602, Message: fmt.Sprintf("unknown tool: %s", params.Name)}
 
 	case "notifications/initialized", "notifications/cancelled":
 		return map[string]any{}, nil
@@ -314,13 +327,41 @@ func mcpToolDefinitions() []map[string]any {
 	}
 }
 
-func mcpToolExists(name string) bool {
+func mcpReadToolExists(name string) bool {
 	for _, t := range mcpToolDefinitions() {
 		if t["name"] == name {
 			return true
 		}
 	}
 	return false
+}
+
+func mcpWriteToolExists(name string) bool {
+	for _, t := range mcpWriteToolDefinitions() {
+		if t["name"] == name {
+			return true
+		}
+	}
+	return false
+}
+
+// mcpAvailableTools returns the read tools plus write tools only when the
+// write gate is enabled and the configured account selector resolves to a
+// stored account that has an Immich API key.
+func (s *Server) mcpAvailableTools() []map[string]any {
+	tools := mcpToolDefinitions()
+	if s.mcpWritesAvailable() {
+		tools = append(tools, mcpWriteToolDefinitions()...)
+	}
+	return tools
+}
+
+func (s *Server) mcpInstructions() string {
+	base := "Read-only access to this Immich Swipe instance. Use get_swipe_stats for aggregate keep/delete counters (global and per account), list_accounts for local account identities (never passwords, API keys or email), count_push_devices for aggregate push device counts, get_health for server status and get_config for non-secret configuration. This server cannot modify anything and never proxies to Immich."
+	if !s.mcpWritesAvailable() {
+		return base
+	}
+	return base + " Opt-in write tools are enabled for the single server-configured MCP account: keep_asset (records a keep counter), trash_asset, restore_asset and favorite_asset (call Immich with that account's stored key). Account selection and credentials are never tool arguments."
 }
 
 func mcpDecodeArgs(raw json.RawMessage, dst any) error {
