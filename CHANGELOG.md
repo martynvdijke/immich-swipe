@@ -1,3 +1,10 @@
+# [1.27.0](https://github.com/martynvdijke/immich-swipe/compare/v1.26.0...v1.27.0) (2026-12-25)
+
+
+### Features
+
+* **mcp:** add opt-in account-scoped write tools ([#121](https://github.com/martynvdijke/immich-swipe/issues/121)) ([4334e6c](https://github.com/martynvdijke/immich-swipe/commit/4334e6cfd340d3585f2cdfd9c3018240eedbc9bc))
+
 # [1.26.0](https://github.com/martynvdijke/immich-swipe/compare/v1.25.0...v1.26.0) (2026-12-24)
 
 
