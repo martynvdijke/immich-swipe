@@ -1,3 +1,10 @@
+## [1.27.3](https://github.com/martynvdijke/immich-swipe/compare/v1.27.2...v1.27.3) (2026-12-26)
+
+
+### Bug Fixes
+
+* **android:** compile against Android 37 for Cast SDK 23 ([#123](https://github.com/martynvdijke/immich-swipe/issues/123)) ([b14dde3](https://github.com/martynvdijke/immich-swipe/commit/b14dde3d3af3862d20fda3d8d447bb4471ee2296))
+
 ## [1.27.2](https://github.com/martynvdijke/immich-swipe/compare/v1.27.1...v1.27.2) (2026-12-25)
 
 
