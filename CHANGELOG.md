@@ -1,3 +1,10 @@
+## [1.27.4](https://github.com/martynvdijke/immich-swipe/compare/v1.27.3...v1.27.4) (2026-12-26)
+
+
+### Bug Fixes
+
+* **play-store:** publish releases to the closed testing track by default ([1fcc106](https://github.com/martynvdijke/immich-swipe/commit/1fcc1067d69022019c484d491a4deebf0e2bc4c5))
+
 ## [1.27.3](https://github.com/martynvdijke/immich-swipe/compare/v1.27.2...v1.27.3) (2026-12-26)
 
 
