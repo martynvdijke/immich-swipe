@@ -34,7 +34,7 @@ void main() {
     () {
       expect(
         gradle,
-        contains('com.google.android.gms:play-services-cast-framework:22.3.1'),
+        contains('com.google.android.gms:play-services-cast-framework:23.0.0'),
       );
       expect(gradle, contains('CAST_RECEIVER_APP_ID'));
       expect(gradle, contains('CC1AD845'));
