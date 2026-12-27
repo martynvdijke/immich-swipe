@@ -67,12 +67,18 @@ type pushDeviceRequest struct {
 // pushDevicesHandler serves POST/DELETE /api/push/devices. It is wrapped in
 // authMiddleware by the router.
 func (s *Server) pushDevicesHandler(w http.ResponseWriter, r *http.Request) {
+	action := "push.device.register"
+	if r.Method == http.MethodDelete {
+		action = "push.device.unregister"
+	}
 	switch r.Method {
 	case http.MethodPost, http.MethodDelete:
 	default:
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
+	rec := &auditRecord{Action: action, EntityType: "device"}
+	defer s.recordAudit(r, rec)
 
 	r.Body = http.MaxBytesReader(w, r.Body, maxPushBody)
 	var req pushDeviceRequest
@@ -88,14 +94,17 @@ func (s *Server) pushDevicesHandler(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method == http.MethodDelete {
 		if err := s.deletePushDevice(r.Context(), token); err != nil {
+			rec.Metadata = map[string]any{"reason": "push_unavailable"}
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "push is unavailable: no database configured"})
 			return
 		}
+		rec.Summary = "Push device unregistered"
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 
 	if !s.pushAvailable() {
+		rec.Metadata = map[string]any{"reason": "push_unavailable"}
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "push is unavailable: no database configured"})
 		return
 	}
@@ -104,6 +113,7 @@ func (s *Server) pushDevicesHandler(w http.ResponseWriter, r *http.Request) {
 		platform = "android"
 	}
 	if platform != "android" {
+		rec.Metadata = map[string]any{"reason": "invalid_platform"}
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "platform must be android"})
 		return
 	}
@@ -128,9 +138,12 @@ func (s *Server) pushDevicesHandler(w http.ResponseWriter, r *http.Request) {
 		UserName:   userName,
 		ServerURL:  serverURL,
 	}); err != nil {
+		rec.Metadata = map[string]any{"reason": "push_unavailable"}
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "push is unavailable: no database configured"})
 		return
 	}
+	rec.Metadata = map[string]any{"platform": platform, "device_name": truncateRunes(deviceName, 100), "app_version": truncateRunes(appVersion, 40)}
+	rec.Summary = "Push notification device registered"
 	writeJSON(w, http.StatusCreated, map[string]string{"status": "ok"})
 }
 
@@ -175,7 +188,10 @@ func (s *Server) pushSettingsPutHandler(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
+	rec := &auditRecord{Action: "admin.push.settings.update", EntityType: "settings", EntityID: "push"}
+	defer s.recordAudit(r, rec)
 	if !s.pushAvailable() {
+		rec.Metadata = map[string]any{"reason": "push_unavailable"}
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "push needs a database (set IMMICH_SESSIONS_DB)"})
 		return
 	}
@@ -196,6 +212,7 @@ func (s *Server) pushSettingsPutHandler(w http.ResponseWriter, r *http.Request) 
 		ServiceAccountCamel   string `json:"serviceAccountJson"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		rec.Metadata = map[string]any{"reason": "invalid_json"}
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "request body must be JSON"})
 		return
 	}
@@ -242,16 +259,19 @@ func (s *Server) pushSettingsPutHandler(w http.ResponseWriter, r *http.Request) 
 
 	if next.Enabled {
 		if !next.clientConfigConfigured() {
+			rec.Metadata = map[string]any{"reason": "client_config_required"}
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "project ID, API key, app ID and sender ID are required to enable push"})
 			return
 		}
 		if strings.TrimSpace(next.ServiceAccountJSON) == "" {
+			rec.Metadata = map[string]any{"reason": "service_account_required"}
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "a service account is required to enable push"})
 			return
 		}
 	}
 
 	if err := s.savePushSettings(next); err != nil {
+		rec.Metadata = map[string]any{"reason": "save_failed"}
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot save push settings"})
 		return
 	}
@@ -260,6 +280,16 @@ func (s *Server) pushSettingsPutHandler(w http.ResponseWriter, r *http.Request) 
 	s.fcmToken = ""
 	s.fcmTokenExpiry = time.Time{}
 	s.pushMu.Unlock()
+	rec.Metadata = map[string]any{
+		"enabled":                  next.Enabled,
+		"project_id":               next.ProjectID,
+		"firebase_app_id":          next.FirebaseAppID,
+		"firebase_sender_id":       next.FirebaseSenderID,
+		"firebase_api_key_changed": strings.TrimSpace(req.FirebaseAPIKey) != "" || strings.TrimSpace(req.FirebaseAPIKeyCamel) != "",
+		"service_account_updated":  serviceAccount != "" && !req.ClearServiceAccount,
+		"service_account_cleared":  req.ClearServiceAccount,
+	}
+	rec.Summary = "Push notification settings updated"
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
@@ -268,11 +298,16 @@ func (s *Server) pushTestHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
+	rec := &auditRecord{Action: "admin.push.test", EntityType: "settings", EntityID: "push"}
+	defer s.recordAudit(r, rec)
 	io.Copy(io.Discard, r.Body)
 	sent, failed, err := s.sendTestPush(r.Context())
 	if err != nil {
+		rec.Metadata = map[string]any{"reason": "test_push_rejected"}
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
+	rec.Metadata = map[string]any{"sent": sent, "failed": failed}
+	rec.Summary = "Push test notification sent"
 	writeJSON(w, http.StatusOK, map[string]int{"sent": sent, "failed": failed})
 }

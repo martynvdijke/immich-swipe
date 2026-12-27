@@ -534,6 +534,7 @@ type Server struct {
 	session    *SessionStore
 	accounts   *AccountStore
 	stats      *StatsStore
+	audit      *AuditStore
 	deviceAuth *DeviceAuthStore
 	castLinks  *CastLinkStore
 	transport  http.RoundTripper // optional instrumented transport for the reverse proxy
@@ -568,6 +569,10 @@ func NewServer(cfg Config) *Server {
 	// Push settings and device tokens share the same SQLite handle. Without a
 	// database push is unavailable rather than lost on restart.
 	ensurePushTables(s.session.db)
+	// Account and operation audit trail: shares the sessions/accounts SQLite
+	// handle and falls back to an in-memory list when no database is set.
+	ensureAuditTable(s.session.db)
+	s.audit = NewAuditStore(s.session.db)
 	// Restore persisted stats on startup when a stats file is configured.
 	// On any file error we log a warning and continue with in-memory only.
 	if cfg.StatsFile != "" {
@@ -578,7 +583,33 @@ func NewServer(cfg Config) *Server {
 	return s
 }
 
+// ServeHTTP wraps dispatch with the audit fallback: every mutating request
+// that no handler explicitly audited gets a generic http.<method>.<route> row
+// after the response, including failed and denied attempts.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	state := &auditRequestState{}
+	aw := &auditResponseWriter{ResponseWriter: w}
+	ctx := context.WithValue(r.Context(), auditStateKey{}, state)
+	ctx = context.WithValue(ctx, auditWriterKey{}, aw)
+	r = r.WithContext(ctx)
+
+	s.serveHTTP(aw, r)
+
+	if !isAuditMutatingMethod(r.Method) || state.isRecorded() {
+		return
+	}
+	rec := &auditRecord{Action: fallbackAuditAction(r), EntityType: "route", EntityID: normalizeAuditRoute(r.URL.Path)}
+	if r.URL.Path == "/api/mcp" {
+		// The personal MCP endpoint authenticates with its own bearer token,
+		// never a Swipe session.
+		rec.ActorType = "api_token"
+		rec.ActorName = "mcp"
+		rec.AuthMethod = "api_token"
+	}
+	s.recordAudit(r, rec)
+}
+
+func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
 
 	s.setSecurityHeaders(w)
@@ -665,6 +696,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	case path == "/api/auth/session/adopt":
 		s.sessionAdoptHandler(w, r)
+
+	case path == "/api/admin/audit":
+		s.authMiddleware(http.HandlerFunc(s.auditLogHandler)).ServeHTTP(w, r)
 
 	case path == "/api/admin/email/test":
 		s.authMiddleware(http.HandlerFunc(s.emailTestHandler)).ServeHTTP(w, r)
@@ -883,6 +917,7 @@ func (s *Server) loginHandler(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "cannot read request body"})
+		s.recordAudit(r, &auditRecord{Action: "auth.login.failure", AuthMethod: "password", Outcome: "failure", HTTPStatus: http.StatusBadRequest, Metadata: map[string]any{"reason": "body_unreadable"}})
 		return
 	}
 	defer r.Body.Close()
@@ -896,6 +931,7 @@ func (s *Server) loginHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := json.Unmarshal(body, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
+		s.recordAudit(r, &auditRecord{Action: "auth.login.failure", AuthMethod: "password", Outcome: "failure", HTTPStatus: http.StatusBadRequest, Metadata: map[string]any{"reason": "invalid_json"}})
 		return
 	}
 
@@ -907,6 +943,7 @@ func (s *Server) loginHandler(w http.ResponseWriter, r *http.Request) {
 	if req.Create {
 		if !hasUserName || !hasPassword {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "userName and password are required to create an account"})
+			s.recordAudit(r, &auditRecord{Action: "auth.login.failure", AuthMethod: "password", Outcome: "failure", HTTPStatus: http.StatusBadRequest, ActorUsername: req.UserName, Metadata: map[string]any{"reason": "missing_credentials", "create": true}})
 			return
 		}
 		s.loginWithAccountCreate(w, r, req.UserName, req.Password, req.APIKey, req.ServerURL)
@@ -919,6 +956,7 @@ func (s *Server) loginHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported login method; sign in with a user name and password or use SSO"})
+	s.recordAudit(r, &auditRecord{Action: "auth.login.failure", AuthMethod: "none", Outcome: "failure", HTTPStatus: http.StatusBadRequest, ActorUsername: req.UserName, Metadata: map[string]any{"reason": "unsupported_method"}})
 }
 
 // loginWithAccount authenticates against the local accounts table: the
@@ -926,25 +964,40 @@ func (s *Server) loginHandler(w http.ResponseWriter, r *http.Request) {
 // API key is NOT validated here — it may legitimately be empty until the
 // person sets it in Settings. Never logs the password.
 func (s *Server) loginWithAccount(w http.ResponseWriter, r *http.Request, userName, password, serverURL string) {
+	rec := &auditRecord{
+		Action:        "auth.login.failure",
+		ActorType:     "anonymous",
+		ActorUsername: userName,
+		ActorName:     userName,
+		AuthMethod:    "password",
+		EntityType:    "user",
+		EntityID:      userName,
+		Outcome:       "failure",
+	}
+	defer s.recordAudit(r, rec)
+
 	if serverURL == "" {
 		serverURL = s.config.ServerURL
 	}
 	if serverURL == "" {
+		rec.Metadata = map[string]any{"reason": "no_server_url"}
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "no server URL configured"})
 		return
 	}
 
 	account, ok := s.accounts.VerifyPassword(serverURL, userName, password)
 	if !ok {
+		reason := "invalid_password"
 		if _, exists := s.accounts.Get(serverURL, userName); !exists {
+			reason = "unknown_user"
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unknown user", "code": "unknown_user"})
-			return
-		}
-		if !s.accounts.HasPassword(serverURL, userName) {
+		} else if !s.accounts.HasPassword(serverURL, userName) {
+			reason = "password_not_set"
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "no password set for this account", "code": "password_not_set"})
-			return
+		} else {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid password", "code": "invalid_password"})
 		}
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid password", "code": "invalid_password"})
+		rec.Metadata = map[string]any{"reason": reason}
 		return
 	}
 
@@ -952,6 +1005,13 @@ func (s *Server) loginWithAccount(w http.ResponseWriter, r *http.Request, userNa
 	s.setSessionCookie(w, r, token)
 	s.ensureCSRFCookie(w, r)
 	log.Printf("Login: mode=apiKey user=%q session=%s…", account.UserName, token[:12])
+	rec.Action = "auth.login.success"
+	rec.ActorType = "user"
+	rec.ActorUsername = account.UserName
+	rec.ActorName = account.UserName
+	rec.Outcome = ""
+	rec.Metadata = map[string]any{"mode": string(AuthModeAPIKey), "server_host": redactServerLog(serverURL)}
+	rec.Summary = account.UserName + " signed in with password"
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"token":     token,
 		"userName":  account.UserName,
@@ -972,7 +1032,19 @@ func (s *Server) loginWithAccount(w http.ResponseWriter, r *http.Request, userNa
 //
 // Never logs the password or the API key.
 func (s *Server) loginWithAccountCreate(w http.ResponseWriter, r *http.Request, userName, password, apiKey, serverURL string) {
+	rec := &auditRecord{
+		Action:        "auth.login.failure",
+		ActorType:     "anonymous",
+		ActorUsername: userName,
+		ActorName:     userName,
+		AuthMethod:    "password",
+		EntityType:    "user",
+		EntityID:      userName,
+		Outcome:       "failure",
+	}
+	defer s.recordAudit(r, rec)
 	if len(password) < 8 {
+		rec.Metadata = map[string]any{"reason": "weak_password", "create": true}
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "password must be at least 8 characters", "code": "weak_password"})
 		return
 	}
@@ -980,12 +1052,16 @@ func (s *Server) loginWithAccountCreate(w http.ResponseWriter, r *http.Request, 
 		serverURL = s.config.ServerURL
 	}
 	if serverURL == "" {
+		rec.Metadata = map[string]any{"reason": "no_server_url", "create": true}
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "no server URL configured"})
 		return
 	}
 
+	claimed := false
 	if account, exists := s.accounts.Get(serverURL, userName); exists {
+		claimed = true
 		if account.PasswordHash != nil {
+			rec.Metadata = map[string]any{"reason": "account_exists", "create": true}
 			writeJSON(w, http.StatusBadRequest, map[string]string{
 				"error": "this user name already has a password; sign in with it or change it in Settings",
 				"code":  "account_exists",
@@ -993,6 +1069,7 @@ func (s *Server) loginWithAccountCreate(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 		if account.APIKey != apiKey {
+			rec.Metadata = map[string]any{"reason": "invalid_api_key", "create": true}
 			writeJSON(w, http.StatusUnauthorized, map[string]string{
 				"error": "this user name is reserved for another API key",
 				"code":  "invalid_api_key",
@@ -1003,10 +1080,12 @@ func (s *Server) loginWithAccountCreate(w http.ResponseWriter, r *http.Request, 
 	} else if apiKey != "" {
 		valid, _, err := s.validateAPIKey(serverURL, apiKey)
 		if err != nil {
+			rec.Metadata = map[string]any{"reason": "immich_unreachable", "create": true}
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot reach Immich server"})
 			return
 		}
 		if !valid {
+			rec.Metadata = map[string]any{"reason": "invalid_api_key", "create": true}
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid API key", "code": "invalid_api_key"})
 			return
 		}
@@ -1017,12 +1096,30 @@ func (s *Server) loginWithAccountCreate(w http.ResponseWriter, r *http.Request, 
 	s.setSessionCookie(w, r, token)
 	s.ensureCSRFCookie(w, r)
 	log.Printf("Login: mode=apiKey (account created/claimed) user=%q session=%s…", userName, token[:12])
+	rec.Action = "auth.login.success"
+	rec.ActorType = "user"
+	rec.Outcome = ""
+	rec.Metadata = map[string]any{"mode": string(AuthModeAPIKey), "account_created": true, "account_claimed": claimed, "server_host": redactServerLog(serverURL)}
+	rec.Summary = userName + " created a local account and signed in"
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"token":     token,
 		"userName":  userName,
 		"serverUrl": serverURL,
 		"mode":      "apiKey",
 		"hasApiKey": apiKey != "",
+	})
+	s.recordAudit(r, &auditRecord{
+		ActorType:     "user",
+		ActorUsername: userName,
+		ActorName:     userName,
+		AuthMethod:    "password",
+		Action:        "auth.account.create",
+		EntityType:    "user",
+		EntityID:      userName,
+		Summary:       userName + " created a local account",
+		Metadata:      map[string]any{"claimed": claimed, "server_host": redactServerLog(serverURL)},
+		Outcome:       "success",
+		HTTPStatus:    http.StatusOK,
 	})
 }
 
@@ -1162,6 +1259,8 @@ func (s *Server) oauthStartHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	rec := &auditRecord{Action: "auth.oauth.start", ActorType: "anonymous", AuthMethod: "oidc", EntityType: "user"}
+	defer s.recordAudit(r, rec)
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "cannot read request body"})
@@ -1260,6 +1359,8 @@ func (s *Server) oauthStartHandler(w http.ResponseWriter, r *http.Request) {
 	s.oauthMu.Unlock()
 
 	log.Printf("OAuth login started: server=%q state=%s…", serverURL, state[:12])
+	rec.Summary = "OAuth login started"
+	rec.Metadata = map[string]any{"client": strings.TrimSpace(req.Client), "server_host": redactServerLog(serverURL)}
 	writeJSON(w, http.StatusOK, map[string]string{"url": authorize.URL, "state": state})
 }
 
@@ -1367,9 +1468,17 @@ func (s *Server) oauthCallbackHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost {
 		redirectStatus = http.StatusSeeOther
 	}
+	rec := &auditRecord{Action: "auth.oauth.callback", ActorType: "anonymous", AuthMethod: "oidc", EntityType: "user", Outcome: "failure"}
+	defer s.recordAudit(r, rec)
+	fail := func(reason string) {
+		rec.Outcome = "failure"
+		rec.Metadata = map[string]any{"reason": reason}
+		rec.Summary = "OAuth callback failed: " + reason
+	}
 
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	if err := r.ParseForm(); err != nil {
+		fail("invalid_request")
 		http.Redirect(w, r, s.oauthRedirect(r, "", url.Values{"oauthError": {"invalid_request"}}), redirectStatus)
 		return
 	}
@@ -1411,11 +1520,13 @@ func (s *Server) oauthCallbackHandler(w http.ResponseWriter, r *http.Request) {
 			delete(s.oauthPending, state)
 			s.oauthMu.Unlock()
 		}
+		fail("idp_error:" + truncateRunes(idpErr, 64))
 		redirect(oauthErrorParams(values))
 		return
 	}
 
 	if !ok || state == "" || code == "" {
+		fail("invalid_state")
 		redirect(url.Values{"oauthError": {"invalid_state"}})
 		return
 	}
@@ -1433,17 +1544,20 @@ func (s *Server) oauthCallbackHandler(w http.ResponseWriter, r *http.Request) {
 	)
 	if status == 0 {
 		log.Printf("Immich OAuth callback failed: unreachable")
+		fail("oauth_exchange_failed")
 		redirect(url.Values{"oauthError": {"oauth_exchange_failed"}})
 		return
 	}
 	if respBody == nil {
 		log.Printf("Immich OAuth callback failed: status=%d", status)
+		fail("oauth_exchange_failed")
 		redirect(url.Values{"oauthError": {"oauth_exchange_failed"}})
 		return
 	}
 	var loginResult immichLoginResponse
 	if err := json.Unmarshal(respBody, &loginResult); err != nil || loginResult.AccessToken == "" {
 		log.Printf("Immich OAuth callback returned an unusable response: status=%d", status)
+		fail("oauth_exchange_failed")
 		redirect(url.Values{"oauthError": {"oauth_exchange_failed"}})
 		return
 	}
@@ -1451,6 +1565,7 @@ func (s *Server) oauthCallbackHandler(w http.ResponseWriter, r *http.Request) {
 	valid, displayName, err := s.validateAccessToken(pending.ServerURL, loginResult.AccessToken)
 	if err != nil || !valid {
 		log.Printf("OAuth token validation failed: valid=%v err=%v", valid, err)
+		fail("oauth_token_invalid")
 		redirect(url.Values{"oauthError": {"oauth_token_invalid"}})
 		return
 	}
@@ -1488,6 +1603,13 @@ func (s *Server) oauthCallbackHandler(w http.ResponseWriter, r *http.Request) {
 	s.oauthMu.Unlock()
 
 	log.Printf("Login: mode=accessToken(oauth) user=%q session=%s…", userName, token[:12])
+	rec.Outcome = "success"
+	rec.ActorType = "user"
+	rec.ActorUsername = userName
+	rec.ActorName = userName
+	rec.EntityID = userName
+	rec.Summary = userName + " signed in via Immich SSO"
+	rec.Metadata = map[string]any{"client": pending.Client, "server_host": redactServerLog(pending.ServerURL)}
 	codeParams := url.Values{"oauthCode": {oneTime}}
 	if pending.Client == "mobile" {
 		codeParams = url.Values{"code": {oneTime}}
@@ -1503,6 +1625,8 @@ func (s *Server) oauthFinishHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	rec := &auditRecord{Action: "auth.oauth.finish", ActorType: "anonymous", AuthMethod: "oidc", EntityType: "user"}
+	defer s.recordAudit(r, rec)
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "cannot read request body"})
@@ -1530,6 +1654,11 @@ func (s *Server) oauthFinishHandler(w http.ResponseWriter, r *http.Request) {
 
 	s.setSessionCookie(w, r, entry.Token)
 	s.ensureCSRFCookie(w, r)
+	rec.ActorUsername = entry.UserName
+	rec.ActorName = entry.UserName
+	rec.EntityID = entry.UserName
+	rec.Metadata = map[string]any{"server_host": redactServerLog(entry.ServerURL)}
+	rec.Summary = entry.UserName + " completed SSO sign-in"
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"token":     entry.Token,
 		"userName":  entry.UserName,
@@ -1538,7 +1667,6 @@ func (s *Server) oauthFinishHandler(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// accountHandler lets an authenticated person set or change the password for
 // their local account, binding their session's Immich API key to it. Only
 // API-key sessions can do this: access tokens are ephemeral and cannot be
 // re-validated on later account logins.
@@ -1547,6 +1675,8 @@ func (s *Server) accountHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
+	rec := &auditRecord{Action: "account.password.change", EntityType: "user"}
+	defer s.recordAudit(r, rec)
 
 	session := sessionFromContext(r.Context())
 	if session == nil {
@@ -1591,6 +1721,9 @@ func (s *Server) accountHandler(w http.ResponseWriter, r *http.Request) {
 
 	s.accounts.SetPassword(session.ServerURL, session.UserName, session.APIKey, req.Password)
 	log.Printf("Account: password set for user=%q server=%q", session.UserName, session.ServerURL)
+	rec.EntityID = session.UserName
+	rec.Metadata = map[string]any{"password_changed": true}
+	rec.Summary = session.UserName + " changed their account password"
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
@@ -1602,6 +1735,8 @@ func (s *Server) apiKeyHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
+	rec := &auditRecord{Action: "account.apikey.update", EntityType: "user"}
+	defer s.recordAudit(r, rec)
 
 	session := sessionFromContext(r.Context())
 	if session == nil {
@@ -1648,6 +1783,9 @@ func (s *Server) apiKeyHandler(w http.ResponseWriter, r *http.Request) {
 	s.accounts.SetAPIKey(session.ServerURL, session.UserName, req.APIKey)
 	session.APIKey = req.APIKey
 	log.Printf("Account: API key set for user=%q server=%q", session.UserName, session.ServerURL)
+	rec.EntityID = session.UserName
+	rec.Metadata = map[string]any{"api_key_changed": true}
+	rec.Summary = session.UserName + " updated their Immich API key"
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
@@ -1713,6 +1851,8 @@ func (s *Server) logoutHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
+	rec := &auditRecord{Action: "auth.logout", EntityType: "user", Outcome: "success"}
+	defer s.recordAudit(r, rec)
 
 	token := sessionTokenFromRequest(r)
 	if token != "" {
@@ -1721,8 +1861,17 @@ func (s *Server) logoutHandler(w http.ResponseWriter, r *http.Request) {
 			if session.Mode == AuthModeAccessToken && session.AccessToken != "" {
 				s.immichLogout(session.ServerURL, session.AccessToken)
 			}
+			rec.ActorUsername = session.UserName
+			rec.ActorName = session.UserName
+			rec.EntityID = session.UserName
+			rec.AuthMethod = sessionAuthMethod(session)
+			rec.Summary = session.UserName + " signed out"
+			rec.Metadata = map[string]any{"mode": string(session.Mode), "server_host": redactServerLog(session.ServerURL)}
 		}
 		s.session.Delete(token)
+	}
+	if rec.Summary == "" {
+		rec.Summary = "Sign-out with no active session"
 	}
 
 	s.clearSessionCookie(w, r)
@@ -1781,6 +1930,12 @@ type pendingStats struct {
 	keptDelta    int
 	deletedDelta int
 	applied      bool
+
+	// Audit detail parsed from the same body (never secrets):
+	route      countRoute
+	ids        []string
+	force      bool
+	isFavorite *bool
 }
 
 type pendingStatsKey struct{}
@@ -1841,12 +1996,12 @@ func countRequestAndRewind(r *http.Request) *pendingStats {
 		return nil // malformed bodies never change counters
 	}
 
-	pending := &pendingStats{}
+	pending := &pendingStats{route: route, ids: payload.IDs, force: payload.Force != nil && *payload.Force, isFavorite: payload.IsFavorite}
 	switch route {
 	case countTrashDelete:
 		// Hard deletes (force:true) are not swipe trashes; ignore them.
-		if payload.Force != nil && *payload.Force {
-			return nil
+		if pending.force {
+			return pending
 		}
 		pending.deletedDelta = len(payload.IDs)
 	case countTrashRestore:
@@ -1858,9 +2013,8 @@ func countRequestAndRewind(r *http.Request) *pendingStats {
 			pending.keptDelta = 1
 		}
 	}
-	if pending.keptDelta == 0 && pending.deletedDelta == 0 {
-		return nil
-	}
+	// Always returned for countable routes so the audit trail can name the
+	// affected ids even when no counter changes.
 	return pending
 }
 
@@ -1894,11 +2048,104 @@ func (s *Server) applyPendingCounts(resp *http.Response) {
 	}
 }
 
+// proxyAuditRecord describes a proxied Immich mutation. The four swipe actions
+// get rich entity detail; every other mutation keeps the generic route-based
+// action so nothing is silently unaudited.
+func proxyAuditRecord(r *http.Request, session *Session, pending *pendingStats) *auditRecord {
+	rec := &auditRecord{
+		Action:     fallbackAuditAction(r),
+		EntityType: "route",
+		EntityID:   normalizeAuditRoute(r.URL.Path),
+	}
+	route := classifyCountRoute(r)
+	if pending != nil && pending.route != countNone {
+		route = pending.route
+	}
+	actor := "unknown"
+	if session != nil && session.UserName != "" {
+		actor = session.UserName
+	}
+	switch route {
+	case countTrashDelete:
+		ids := []string{}
+		force := false
+		if pending != nil {
+			ids = pending.ids
+			force = pending.force
+		}
+		rec.Action = "asset.trash"
+		rec.EntityType = "asset"
+		rec.EntityID = singleAuditID(ids)
+		rec.Metadata = map[string]any{"asset_ids": capAuditIDs(ids), "count": len(ids), "force": force}
+		if force {
+			rec.Summary = fmt.Sprintf("%s permanently deleted %d asset(s) on Immich", actor, len(ids))
+		} else {
+			rec.Summary = fmt.Sprintf("%s moved %d asset(s) to Immich trash", actor, len(ids))
+		}
+	case countTrashRestore:
+		ids := []string{}
+		if pending != nil {
+			ids = pending.ids
+		}
+		rec.Action = "asset.restore"
+		rec.EntityType = "asset"
+		rec.EntityID = singleAuditID(ids)
+		rec.Metadata = map[string]any{"asset_ids": capAuditIDs(ids), "count": len(ids)}
+		rec.Summary = fmt.Sprintf("%s restored %d asset(s) from Immich trash", actor, len(ids))
+	case countAlbumAdd:
+		ids := []string{}
+		if pending != nil {
+			ids = pending.ids
+		}
+		albumID := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/albums/"), "/assets")
+		rec.Action = "album.asset.add"
+		rec.EntityType = "album"
+		rec.EntityID = albumID
+		rec.Metadata = map[string]any{"album_id": albumID, "asset_ids": capAuditIDs(ids), "count": len(ids)}
+		rec.Summary = fmt.Sprintf("%s added %d asset(s) to album %s", actor, len(ids), albumID)
+	case countFavorite:
+		assetID := strings.TrimPrefix(r.URL.Path, "/api/assets/")
+		rec.Action = "asset.update"
+		rec.EntityType = "asset"
+		rec.EntityID = assetID
+		meta := map[string]any{"asset_id": assetID}
+		if pending != nil && pending.isFavorite != nil {
+			meta["is_favorite"] = *pending.isFavorite
+		}
+		rec.Metadata = meta
+		rec.Summary = fmt.Sprintf("%s updated asset %s", actor, assetID)
+	}
+	return rec
+}
+
+func singleAuditID(ids []string) string {
+	if len(ids) == 1 {
+		return ids[0]
+	}
+	return ""
+}
+
+func capAuditIDs(ids []string) []string {
+	const max = 50
+	if len(ids) > max {
+		return ids[:max]
+	}
+	if ids == nil {
+		return []string{}
+	}
+	return ids
+}
+
 func (s *Server) proxyHandler(w http.ResponseWriter, r *http.Request) {
 	session := sessionFromContext(r.Context())
 	if session == nil {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "no session"})
 		return
+	}
+	var auditRec *auditRecord
+	if isAuditMutatingMethod(r.Method) {
+		auditRec = proxyAuditRecord(r, session, nil)
+		defer func() { s.recordAudit(r, auditRec) }()
 	}
 
 	// Local accounts may exist without an Immich API key (it is set later in
@@ -1921,6 +2168,9 @@ func (s *Server) proxyHandler(w http.ResponseWriter, r *http.Request) {
 	// Inspect countable requests (design D4) and rewind the body so the
 	// upstream receives it byte-identical.
 	pending := countRequestAndRewind(r)
+	if auditRec != nil {
+		auditRec = proxyAuditRecord(r, session, pending)
+	}
 
 	targetRaw := strings.TrimRight(session.ServerURL, "/")
 	target, err := url.Parse(targetRaw)

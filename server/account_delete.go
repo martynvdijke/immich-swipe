@@ -42,6 +42,8 @@ func (s *Server) exportAccountHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
+	rec := &auditRecord{Action: "account.export", EntityType: "user"}
+	defer s.recordAudit(r, rec)
 	session := sessionFromContext(r.Context())
 	if session == nil {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "no session"})
@@ -80,6 +82,9 @@ func (s *Server) exportAccountHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Disposition", `attachment; filename="immich-swipe-account.json"`)
+	rec.EntityID = session.UserName
+	rec.Metadata = map[string]any{"sessions_exported": len(payload.Sessions)}
+	rec.Summary = session.UserName + " exported their account data"
 	writeJSON(w, http.StatusOK, payload)
 }
 
@@ -96,6 +101,8 @@ func (s *Server) deleteAccountHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
+	rec := &auditRecord{Action: "account.delete", EntityType: "user"}
+	defer s.recordAudit(r, rec)
 	session := sessionFromContext(r.Context())
 	if session == nil {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "no session"})
@@ -118,6 +125,7 @@ func (s *Server) deleteAccountHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	confirm := strings.TrimSpace(req.Confirm)
 	if confirm == "" {
+		rec.Metadata = map[string]any{"reason": "confirmation_required"}
 		writeJSON(w, http.StatusBadRequest, map[string]string{
 			"error": "type your user name to confirm account deletion",
 			"code":  "confirmation_required",
@@ -125,6 +133,7 @@ func (s *Server) deleteAccountHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if confirm != session.UserName {
+		rec.Metadata = map[string]any{"reason": "confirmation_mismatch"}
 		writeJSON(w, http.StatusBadRequest, map[string]string{
 			"error": "confirmation does not match the signed-in user name",
 			"code":  "confirmation_mismatch",
@@ -152,6 +161,15 @@ func (s *Server) deleteAccountHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	s.clearSessionCookie(w, r)
 	logAccountDeletion(session)
+
+	rec.ActorType = "user"
+	rec.ActorUsername = session.UserName
+	rec.ActorName = session.UserName
+	rec.EntityID = session.UserName
+	rec.AuthMethod = sessionAuthMethod(session)
+	rec.Outcome = "success"
+	rec.Metadata = map[string]any{"deleted_sessions": deletedSessions, "server_host": redactServerLog(session.ServerURL)}
+	rec.Summary = session.UserName + " deleted their local account"
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"status":              "deleted",

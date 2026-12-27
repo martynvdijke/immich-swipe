@@ -81,11 +81,16 @@ func (s *Server) forgotPasswordHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
+	rec := &auditRecord{Action: "auth.password.forgot", ActorType: "anonymous", AuthMethod: "none", EntityType: "user"}
+	defer s.recordAudit(r, rec)
 	ip := r.RemoteAddr
 	if idx := strings.LastIndex(ip, ":"); idx != -1 {
 		ip = ip[:idx]
 	}
 	if !forgotRateLimiter.allow(ip) {
+		rec.Outcome = "denied"
+		rec.HTTPStatus = http.StatusTooManyRequests
+		rec.Metadata = map[string]any{"reason": "rate_limited"}
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many requests"})
 		return
 	}
@@ -110,10 +115,16 @@ func (s *Server) forgotPasswordHandler(w http.ResponseWriter, r *http.Request) {
 	if serverURL == "" {
 		serverURL = s.config.ServerURL
 	}
+	rec.ActorUsername = identifier
+	rec.ActorName = identifier
+	rec.EntityID = identifier
+	rec.Summary = "Password reset requested for " + identifier
+	rec.Metadata = map[string]any{"email_configured": false, "account_found": false}
 	genericOK := func() {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	}
 	if identifier == "" || serverURL == "" {
+		rec.Metadata = map[string]any{"reason": "missing_identifier_or_server"}
 		genericOK()
 		return
 	}
@@ -143,13 +154,16 @@ func (s *Server) forgotPasswordHandler(w http.ResponseWriter, r *http.Request) {
 		genericOK()
 		return
 	}
+	rec.Metadata = map[string]any{"account_found": true, "email_configured": false}
 	es, ok := s.effectiveEmailSettings()
 	if !ok {
 		// Still return generic OK to avoid enumeration, but log
 		log.Printf("Password reset requested but email not configured")
+		rec.Metadata = map[string]any{"account_found": true, "email_configured": false, "reason": "email_not_configured"}
 		genericOK()
 		return
 	}
+	rec.Metadata = map[string]any{"account_found": true, "email_configured": true}
 	token := generateResetToken()
 	tokenHash := hashToken(token)
 	if s.session != nil && s.session.db != nil {
@@ -180,7 +194,14 @@ func (s *Server) forgotPasswordHandler(w http.ResponseWriter, r *http.Request) {
 	bodyText := "You requested a password reset for your Immich Swipe account (" + account.UserName + ").\n\nReset link (valid for 1 hour):\n" + link + "\n\nIf you did not request this, you can ignore this email.\n"
 	if err := sendMailFunc(es, *account.Email, subject, bodyText); err != nil {
 		log.Printf("Warning: failed to send password reset email: %v", err)
+		rec.Metadata = map[string]any{"account_found": true, "email_configured": true, "email_sent": false}
+	} else {
+		rec.Metadata = map[string]any{"account_found": true, "email_configured": true, "email_sent": true}
 	}
+	rec.ActorUsername = account.UserName
+	rec.ActorName = account.UserName
+	rec.EntityID = account.UserName
+	rec.Summary = "Password reset requested for " + account.UserName
 	genericOK()
 }
 
@@ -201,6 +222,8 @@ func (s *Server) resetPasswordHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
+	rec := &auditRecord{Action: "auth.password.reset", ActorType: "anonymous", AuthMethod: "none", EntityType: "user"}
+	defer s.recordAudit(r, rec)
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "cannot read body"})
@@ -219,10 +242,12 @@ func (s *Server) resetPasswordHandler(w http.ResponseWriter, r *http.Request) {
 		newPass = req.Password
 	}
 	if token == "" {
+		rec.Metadata = map[string]any{"reason": "missing_token"}
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "token is required"})
 		return
 	}
 	if len(newPass) < 8 {
+		rec.Metadata = map[string]any{"reason": "weak_password"}
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "password must be at least 8 characters", "code": "weak_password"})
 		return
 	}
@@ -252,19 +277,30 @@ func (s *Server) resetPasswordHandler(w http.ResponseWriter, r *http.Request) {
 		passwordResetMemStore.Unlock()
 	}
 	if !found {
+		rec.Metadata = map[string]any{"reason": "invalid_token"}
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid or expired token"})
 		return
 	}
+	rec.ActorUsername = userName
+	rec.ActorName = userName
+	rec.EntityID = userName
 	if usedAt.Valid {
+		rec.Outcome = "failure"
+		rec.Metadata = map[string]any{"reason": "token_used"}
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "token already used"})
 		return
 	}
 	if time.Now().Unix() > expiresAt {
+		rec.Outcome = "failure"
+		rec.Metadata = map[string]any{"reason": "token_expired"}
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "token expired"})
 		return
 	}
 	// Set password - preserve api key
 	s.accounts.SetPassword(serverURL, userName, "", newPass)
+	rec.Outcome = "success"
+	rec.Metadata = map[string]any{"reset": true}
+	rec.Summary = userName + " reset their password via email link"
 	// Mark used
 	if s.session != nil && s.session.db != nil {
 		_, _ = s.session.db.Exec(`UPDATE password_resets SET used_at=? WHERE token_hash=?`, time.Now().Unix(), tokenHash)
@@ -305,19 +341,22 @@ func (s *Server) emailSettingsPutHandler(w http.ResponseWriter, r *http.Request)
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
+	rec := &auditRecord{Action: "admin.email.settings.update", EntityType: "settings", EntityID: "email"}
+	defer s.recordAudit(r, rec)
 	if s.config.SMTPHost != "" {
+		rec.Metadata = map[string]any{"reason": "env_managed"}
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "email settings are managed via environment variables"})
 		return
 	}
 	body, _ := io.ReadAll(r.Body)
 	defer r.Body.Close()
 	var req struct {
-		Host     string `json:"smtp_host"`
-		Port     int    `json:"smtp_port"`
-		User     string `json:"smtp_user"`
-		Pass     string `json:"smtp_pass"`
-		From     string `json:"smtp_from"`
-		TLS      string `json:"smtp_tls"`
+		Host string `json:"smtp_host"`
+		Port int    `json:"smtp_port"`
+		User string `json:"smtp_user"`
+		Pass string `json:"smtp_pass"`
+		From string `json:"smtp_from"`
+		TLS  string `json:"smtp_tls"`
 		// also accept camelCase
 		SMTPHost string `json:"smtpHost"`
 		SMTPPort int    `json:"smtpPort"`
@@ -348,6 +387,7 @@ func (s *Server) emailSettingsPutHandler(w http.ResponseWriter, r *http.Request)
 	}
 	req.Host = strings.TrimSpace(req.Host)
 	if req.Host == "" {
+		rec.Metadata = map[string]any{"reason": "smtp_host_required"}
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "smtp_host is required"})
 		return
 	}
@@ -356,14 +396,25 @@ func (s *Server) emailSettingsPutHandler(w http.ResponseWriter, r *http.Request)
 		tlsMode = "starttls"
 	}
 	if tlsMode != "starttls" && tlsMode != "ssl" && tlsMode != "none" {
+		rec.Metadata = map[string]any{"reason": "invalid_tls_mode"}
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "smtp_tls must be starttls, ssl, or none"})
 		return
 	}
 	es := EmailSettings{Host: req.Host, Port: req.Port, User: strings.TrimSpace(req.User), Pass: req.Pass, From: strings.TrimSpace(req.From), TLS: tlsMode}
 	if err := s.saveEmailSettings(es); err != nil {
+		rec.Metadata = map[string]any{"reason": "save_failed"}
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot save email settings"})
 		return
 	}
+	rec.Metadata = map[string]any{
+		"smtp_host":        es.Host,
+		"smtp_port":        es.Port,
+		"smtp_tls":         es.TLS,
+		"smtp_user_set":    es.User != "",
+		"password_set":     es.Pass != "",
+		"password_changed": req.Pass != "",
+	}
+	rec.Summary = "Email (SMTP) settings updated"
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
@@ -372,6 +423,8 @@ func (s *Server) emailTestHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
+	rec := &auditRecord{Action: "admin.email.test", EntityType: "settings", EntityID: "email"}
+	defer s.recordAudit(r, rec)
 	body, _ := io.ReadAll(r.Body)
 	defer r.Body.Close()
 	var req struct {
@@ -380,18 +433,24 @@ func (s *Server) emailTestHandler(w http.ResponseWriter, r *http.Request) {
 	_ = json.Unmarshal(body, &req)
 	to := strings.TrimSpace(req.To)
 	if to == "" {
+		rec.Metadata = map[string]any{"reason": "to_required"}
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "to is required"})
 		return
 	}
 	es, ok := s.effectiveEmailSettings()
 	if !ok {
+		rec.Metadata = map[string]any{"reason": "email_not_configured"}
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "email not configured"})
 		return
 	}
 	if err := sendMailFunc(es, to, "Immich Swipe test email", "This is a test email from Immich Swipe. Your SMTP settings are working."); err != nil {
+		rec.Metadata = map[string]any{"to": to, "sent": false}
+		rec.Summary = "Test email to " + to + " failed"
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to send email: " + err.Error()})
 		return
 	}
+	rec.Metadata = map[string]any{"to": to, "sent": true}
+	rec.Summary = "Test email sent to " + to
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
@@ -400,6 +459,8 @@ func (s *Server) accountEmailHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
+	rec := &auditRecord{Action: "account.email.change", EntityType: "user"}
+	defer s.recordAudit(r, rec)
 	session := sessionFromContext(r.Context())
 	if session == nil {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "no session"})
@@ -413,9 +474,13 @@ func (s *Server) accountEmailHandler(w http.ResponseWriter, r *http.Request) {
 	_ = json.Unmarshal(body, &req)
 	email := strings.TrimSpace(req.Email)
 	if email == "" || !strings.Contains(email, "@") {
+		rec.Metadata = map[string]any{"reason": "invalid_email"}
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "valid email is required"})
 		return
 	}
 	s.accounts.SetEmail(session.ServerURL, session.UserName, email)
+	rec.EntityID = session.UserName
+	rec.Metadata = map[string]any{"email_changed": true}
+	rec.Summary = session.UserName + " changed their account email"
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
