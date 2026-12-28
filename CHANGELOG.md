@@ -1,3 +1,10 @@
+# [1.28.0](https://github.com/martynvdijke/immich-swipe/compare/v1.27.6...v1.28.0) (2026-12-28)
+
+
+### Features
+
+* add account and operation audit logging ([#126](https://github.com/martynvdijke/immich-swipe/issues/126)) ([433ebcc](https://github.com/martynvdijke/immich-swipe/commit/433ebcc18b5695d93b47a722233e5649d1832335))
+
 ## [1.27.6](https://github.com/martynvdijke/immich-swipe/compare/v1.27.5...v1.27.6) (2026-12-27)
 
 ## [1.27.5](https://github.com/martynvdijke/immich-swipe/compare/v1.27.4...v1.27.5) (2026-12-26)
