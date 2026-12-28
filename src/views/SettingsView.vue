@@ -10,6 +10,7 @@ import { validateObservabilitySettings, type ObservabilitySettings } from '@/typ
 import { loadUmami, umamiStatus } from '@/composables/useUmami'
 import { initOtel } from '@/composables/useOtel'
 import { useFocusTrap } from '@/composables/useFocusTrap'
+import AuditLogPanel from '@/components/AuditLogPanel.vue'
 
 const store = useObservabilityStore()
 const uiStore = useUiStore()
@@ -801,6 +802,9 @@ onBeforeUnmount(() => {
         </RouterLink>
       </div>
     </section>
+
+    <!-- Audit log (account and operation history) -->
+    <AuditLogPanel />
 
     <!-- Delete account confirmation -->
     <div

@@ -65,9 +65,14 @@ func (s *Server) deviceStartHandler(w http.ResponseWriter, r *http.Request) {
 		writeDeviceError(w, http.StatusMethodNotAllowed, "invalid_request", "method not allowed")
 		return
 	}
+	rec := &auditRecord{Action: "auth.device.start", ActorType: "device", AuthMethod: "device", EntityType: "device"}
+	defer s.recordAudit(r, rec)
 	now := time.Now()
 	ip := truncateRunes(clientIP(r), 100)
 	if !s.deviceAuth.AllowStart(ip, now) {
+		rec.Outcome = "denied"
+		rec.HTTPStatus = http.StatusTooManyRequests
+		rec.Metadata = map[string]any{"reason": "slow_down"}
 		w.Header().Set("Retry-After", "60")
 		writeDeviceError(w, http.StatusTooManyRequests, "slow_down", "too many pairing requests; try again later")
 		return
@@ -100,6 +105,10 @@ func (s *Server) deviceStartHandler(w http.ResponseWriter, r *http.Request) {
 
 	verificationURI := s.oauthPublicBase(r) + "/auth/device"
 	complete := verificationURI + "?code=" + url.QueryEscape(userCode)
+	rec.ActorName = deviceName
+	rec.EntityID = deviceName
+	rec.Metadata = map[string]any{"device_name": deviceName}
+	rec.Summary = "Device pairing started for " + deviceName
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"device_code":               deviceCode,
 		"user_code":                 userCode,
@@ -116,6 +125,9 @@ func (s *Server) devicePollHandler(w http.ResponseWriter, r *http.Request) {
 		writeDeviceError(w, http.StatusMethodNotAllowed, "invalid_request", "method not allowed")
 		return
 	}
+	// Routine polling is not an audit event; token issuance below records an
+	// explicit row, so suppress the generic mutation fallback for this route.
+	markRequestAudited(r)
 	now := time.Now()
 	if !s.deviceAuth.AllowPoll(clientIP(r), now) {
 		w.Header().Set("Retry-After", "2")
@@ -154,6 +166,19 @@ func (s *Server) devicePollHandler(w http.ResponseWriter, r *http.Request) {
 		// The approving account may have been deleted between approval and poll.
 		if row.AccountPresent {
 			if _, ok := s.accounts.Get(row.ServerURL, row.UserName); !ok {
+				s.recordAudit(r, &auditRecord{
+					Action:        "auth.device.token",
+					ActorType:     "user",
+					ActorUsername: row.UserName,
+					ActorName:     row.UserName,
+					AuthMethod:    "device",
+					EntityType:    "device",
+					EntityID:      row.UserName,
+					Summary:       "Device token issuance failed: approving account no longer exists",
+					Outcome:       "failure",
+					HTTPStatus:    http.StatusBadRequest,
+					Metadata:      map[string]any{"reason": "account_missing"},
+				})
 				writeDeviceError(w, http.StatusBadRequest, "access_denied", "the approving account no longer exists")
 				return
 			}
@@ -168,6 +193,19 @@ func (s *Server) devicePollHandler(w http.ResponseWriter, r *http.Request) {
 			writeDeviceError(w, http.StatusBadRequest, "access_denied", "the approving session is no longer valid")
 			return
 		}
+		s.recordAudit(r, &auditRecord{
+			Action:        "auth.device.token",
+			ActorType:     "user",
+			ActorUsername: row.UserName,
+			ActorName:     row.UserName,
+			AuthMethod:    "device",
+			EntityType:    "device",
+			EntityID:      row.UserName,
+			Summary:       row.UserName + " device pairing completed and issued a session",
+			Outcome:       "success",
+			HTTPStatus:    http.StatusOK,
+			Metadata:      map[string]any{"mode": row.SessionMode, "server_host": redactServerLog(row.ServerURL)},
+		})
 		writeJSON(w, http.StatusOK, map[string]interface{}{
 			"token":      token,
 			"token_type": "Bearer",
@@ -403,6 +441,8 @@ func (s *Server) deviceApproveHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	rec := &auditRecord{Action: "auth.device.approve", EntityType: "device"}
+	defer s.recordAudit(r, rec)
 	if !s.parseDeviceForm(w, r) {
 		return
 	}
@@ -411,6 +451,11 @@ func (s *Server) deviceApproveHandler(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, deviceLoginPath("/auth/device"), http.StatusSeeOther)
 		return
 	}
+	rec.ActorType = "user"
+	rec.ActorUsername = session.UserName
+	rec.ActorName = session.UserName
+	rec.EntityID = session.UserName
+	rec.AuthMethod = sessionAuthMethod(session)
 	if !s.validateDeviceFormCSRF(r, r.PostForm.Get("csrf")) {
 		http.Error(w, "invalid or missing CSRF token", http.StatusForbidden)
 		return
@@ -462,6 +507,14 @@ func (s *Server) deviceApproveHandler(w http.ResponseWriter, r *http.Request) {
 		s.deviceAuth.RecordApproveFailure(failKey, now)
 		http.Error(w, "invalid device code", http.StatusBadRequest)
 	}
+	rec.Metadata = map[string]any{"result": result}
+	if result == "approved" || result == "already_approved" {
+		rec.Outcome = "success"
+		rec.Summary = session.UserName + " approved device pairing"
+	} else {
+		rec.Outcome = "failure"
+		rec.Summary = session.UserName + " device pairing approval failed: " + result
+	}
 }
 
 func (s *Server) deviceDenyHandler(w http.ResponseWriter, r *http.Request) {
@@ -470,6 +523,8 @@ func (s *Server) deviceDenyHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	rec := &auditRecord{Action: "auth.device.deny", EntityType: "device"}
+	defer s.recordAudit(r, rec)
 	if !s.parseDeviceForm(w, r) {
 		return
 	}
@@ -478,6 +533,11 @@ func (s *Server) deviceDenyHandler(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, deviceLoginPath("/auth/device"), http.StatusSeeOther)
 		return
 	}
+	rec.ActorType = "user"
+	rec.ActorUsername = session.UserName
+	rec.ActorName = session.UserName
+	rec.EntityID = session.UserName
+	rec.AuthMethod = sessionAuthMethod(session)
 	if !s.validateDeviceFormCSRF(r, r.PostForm.Get("csrf")) {
 		http.Error(w, "invalid or missing CSRF token", http.StatusForbidden)
 		return
@@ -500,5 +560,13 @@ func (s *Server) deviceDenyHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "device code has expired", http.StatusBadRequest)
 	default:
 		http.Error(w, "invalid device code", http.StatusBadRequest)
+	}
+	rec.Metadata = map[string]any{"result": result}
+	if result == "denied" || result == "already_denied" {
+		rec.Outcome = "success"
+		rec.Summary = session.UserName + " denied device pairing"
+	} else {
+		rec.Outcome = "failure"
+		rec.Summary = session.UserName + " device pairing denial failed: " + result
 	}
 }
