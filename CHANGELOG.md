@@ -1,3 +1,10 @@
+# [1.29.0](https://github.com/martynvdijke/immich-swipe/compare/v1.28.0...v1.29.0) (2026-12-29)
+
+
+### Features
+
+* **mobile:** save reviewed pictures to the device gallery ([#127](https://github.com/martynvdijke/immich-swipe/issues/127)) ([43eafa6](https://github.com/martynvdijke/immich-swipe/commit/43eafa674ff17ae91f2e5271de89edb65c801fa0))
+
 # [1.28.0](https://github.com/martynvdijke/immich-swipe/compare/v1.27.6...v1.28.0) (2026-12-28)
 
 
