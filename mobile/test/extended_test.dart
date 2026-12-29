@@ -23,6 +23,7 @@ class _FakeAsset extends AssetRepository {
   _FakeAsset() : super(Dio());
   @override Future<List<ImmichAsset>> searchRandom({required int size, bool imageOnly = false}) async => [];
   @override Future<Uint8List> fetchThumbnail(String id, {String size = 'preview'}) async => throw Exception('no thumb');
+  @override Future<Uint8List> fetchOriginal(String id) async => throw Exception('no original');
 }
 /// Records thumbnail fetches so we can assert the deck actually prefetches
 /// images after an ASYNC deck load (regression for the "stuck on Loading…" bug).

@@ -7,13 +7,28 @@ import '../../../core/format.dart';
 /// Pure presentation card for a single asset.
 /// Loads bytes via Image.memory (never Image.network) — caller supplies bytes.
 class SwipeCard extends StatelessWidget {
-  const SwipeCard({super.key, required this.asset, this.imageBytes, this.videoController, this.videoLoading = false, this.onFavoriteToggle, this.onInfo});
+  const SwipeCard({
+    super.key,
+    required this.asset,
+    this.imageBytes,
+    this.videoController,
+    this.videoLoading = false,
+    this.onFavoriteToggle,
+    this.onSave,
+    this.saveBusy = false,
+    this.onInfo,
+  });
   final ImmichAsset asset;
   final Uint8List? imageBytes;
   final VideoPlayerController? videoController;
   /// True while the player for this video is being initialised after a tap.
   final bool videoLoading;
   final VoidCallback? onFavoriteToggle;
+  /// Saves the shown picture to the device. Only pictures get a save button;
+  /// videos never show one, even when this callback is supplied.
+  final VoidCallback? onSave;
+  /// True while a save for this picture is in flight (disables the button).
+  final bool saveBusy;
   final VoidCallback? onInfo;
 
   @override
@@ -192,6 +207,19 @@ class SwipeCard extends StatelessWidget {
                   ]),
                 ),
                 const SizedBox(width: 10),
+                if (asset.isImage && onSave != null) ...[
+                  _circleBtn(
+                    key: const Key('swipe-card-save-button'),
+                    icon: Icons.download_rounded,
+                    color: Colors.white,
+                    bg: Colors.white.withValues(alpha: 0.18),
+                    busy: saveBusy,
+                    tooltip: saveBusy ? 'Saving picture…' : 'Save picture to device',
+                    semanticLabel: 'Save picture to device',
+                    onTap: saveBusy ? null : onSave,
+                  ),
+                  const SizedBox(width: 8),
+                ],
                 _circleBtn(
                   icon: asset.isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
                   color: asset.isFavorite ? const Color(0xFFFF3B5C) : Colors.white,
@@ -228,8 +256,17 @@ class SwipeCard extends StatelessWidget {
     );
   }
 
-  Widget _circleBtn({required IconData icon, required Color color, required Color bg, VoidCallback? onTap}) {
-    return Material(
+  Widget _circleBtn({
+    Key? key,
+    required IconData icon,
+    required Color color,
+    required Color bg,
+    VoidCallback? onTap,
+    bool busy = false,
+    String? tooltip,
+    String? semanticLabel,
+  }) {
+    Widget button = Material(
       color: bg,
       shape: const CircleBorder(),
       child: InkWell(
@@ -239,10 +276,28 @@ class SwipeCard extends StatelessWidget {
           width: 40,
           height: 40,
           alignment: Alignment.center,
-          child: Icon(icon, size: 18, color: color),
+          child: busy
+              ? SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: color),
+                )
+              : Icon(icon, size: 18, color: color),
         ),
       ),
     );
+    if (semanticLabel != null || tooltip != null) {
+      button = Semantics(
+        button: true,
+        enabled: onTap != null,
+        label: semanticLabel ?? tooltip,
+        child: button,
+      );
+    }
+    if (tooltip != null) {
+      button = Tooltip(message: tooltip, child: button);
+    }
+    return KeyedSubtree(key: key, child: button);
   }
 
   String _formatDate(String raw) {
