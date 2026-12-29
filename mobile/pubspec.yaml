@@ -48,6 +48,8 @@ dependencies:
   # OpenTelemetry SDK (traces + metrics + logs) with OTLP/HTTP export.
   dartastic_opentelemetry: 1.1.0-beta.17
   package_info_plus: ^10.2.2
+  # Saves reviewed pictures to the device gallery (MediaStore on Android 10+).
+  gal: ^3.0.2
 
 dev_dependencies:
   flutter_test:

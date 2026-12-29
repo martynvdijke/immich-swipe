@@ -6,6 +6,12 @@
     <!-- Android 13+ asks the user before an app may post notifications; the
          prompt is raised when the user enables notifications in Settings. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Saving a reviewed picture to the device gallery. Android 10+ writes
+         through MediaStore and needs no storage permission; only older
+         releases ask for WRITE_EXTERNAL_STORAGE, so it is capped at API 29. -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
     <application
         android:label="Immich Swipe"
         android:name="${applicationName}"

@@ -109,7 +109,7 @@ All swipe-session calls are relative to `<serverUrl>/api` with header `Authoriza
 |---|---|---|---|
 | `LoginScreen` | `lib/features/auth/login_screen.dart` | `const LoginScreen()` — reads `sessionProvider` | No (stateful, handles auth) |
 | `ReviewScreen` | `lib/features/review/review_screen.dart` | `const ReviewScreen()` — `ConsumerStatefulWidget` | No (holds `CardSwiperController`, preloads, video controllers) |
-| `SwipeCard` | `lib/features/review/widgets/swipe_card.dart` | `const SwipeCard({required asset, imageBytes, videoController, videoLoading = false, onFavoriteToggle, onInfo})` | **Yes** — pure card, no providers |
+| `SwipeCard` | `lib/features/review/widgets/swipe_card.dart` | `const SwipeCard({required asset, imageBytes, videoController, videoLoading = false, onFavoriteToggle, onSave, saveBusy = false, onInfo})` | **Yes** — pure card, no providers |
 
 ### Video playback
 
@@ -131,11 +131,38 @@ responses, and with/without `Content-Range`, and is not caused by this app's req
 
 **Pure presentation widgets** (designer can restyle freely without touching logic): `SwipeCard`, `StatsBar`, `AlbumChips`.
 
+## Save picture to device
+
+Both the top action bar (**Save**, next to Undo/Favorite/Info) and the card's
+bottom overlay (download icon) save the picture currently on top of the deck to
+the device gallery.
+
+- **Pictures only.** Videos have no save affordance: the top-bar button is
+  disabled with an explanatory tooltip and the card overlay omits it.
+- The action fetches the full authenticated original via
+  `AssetRepository.fetchOriginal(id)` (never the thumbnail), then writes the
+  bytes with `Gal.putImageBytes` (`gal` package). The gallery file name is the
+  original file name without its extension, sanitised; the gallery derives the
+  extension from the bytes.
+- Storage permission is requested through `gal` (`Gal.hasPermission` /
+  `Gal.requestPermission`) only when the OS still needs it (Android 9 and
+  below). Android 10+ writes through MediaStore, so `WRITE_EXTERNAL_STORAGE` is
+  capped at `maxSdkVersion="29"`. The app never asks for camera or read-storage
+  access.
+- While a save is running the button shows a spinner and ignores further taps.
+  Success and failure (fetch, permission, or gallery error) are reported with a
+  snack bar; a failed save never interrupts reviewing.
+- Tests override `galleryImageSaverProvider` (`lib/core/gallery_saver.dart`) and
+  `assetRepositoryProvider`, so no platform channel or network is needed.
+
 ## Android Config
 
 - `applicationId` / package `xyz.vandijke.immich_swipe`
 - `android:label` = `Immich Swipe`
 - `INTERNET` permission in `AndroidManifest.xml`
+- `WRITE_EXTERNAL_STORAGE` with `android:maxSdkVersion="29"`: needed only on
+  Android 9 and below when saving a reviewed picture to the device gallery;
+  Android 10+ uses MediaStore and needs no storage permission
 - `android:allowBackup="false"` and `android:fullBackupContent="false"`: Android
   auto-backup would restore the encrypted-preference *file* without the Keystore
   key, so every restored install failed to decrypt the session. Backup is

@@ -9,6 +9,7 @@ import '../../core/cast/cast_button.dart';
 import '../../core/cast/cast_link_repository.dart';
 import '../../core/cast/cast_models.dart';
 import '../../core/cast/cast_service.dart';
+import '../../core/gallery_saver.dart';
 import '../settings/settings_screen.dart';
 import '../../models/immich_asset.dart';
 import 'widgets/swipe_card.dart';
@@ -26,6 +27,8 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
   final Map<String, Uint8List> _thumbCache = {};
   final Map<String, VideoPlayerController> _videoControllers = {};
   final Set<String> _pendingVideo = {};
+  // Assets whose picture is being fetched/saved to the device right now.
+  final Set<String> _savingAssets = {};
 
   String? _lastAlbumAssignedId;
   String _prefetchKey = '';
@@ -249,6 +252,38 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
     } finally {
       _pendingVideo.remove(a.id);
       if (mounted) setState(() {});
+    }
+  }
+
+  /// Fetches the full original picture and writes it to the device gallery.
+  ///
+  /// Only pictures are saved (videos are not offered this action). Failures
+  /// are reported to the user and never interrupt reviewing; a second tap
+  /// while a save is in flight is ignored.
+  Future<void> _savePicture(ImmichAsset asset) async {
+    if (!asset.isImage || _savingAssets.contains(asset.id)) return;
+    HapticFeedback.selectionClick();
+    setState(() => _savingAssets.add(asset.id));
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final bytes = await ref.read(assetRepositoryProvider).fetchOriginal(asset.id);
+      await ref.read(galleryImageSaverProvider)(
+        bytes,
+        galleryImageName(asset.originalFileName, asset.id),
+      );
+      if (!mounted) return;
+      HapticFeedback.lightImpact();
+      final name = asset.originalFileName.trim();
+      messenger.showSnackBar(SnackBar(
+        content: Text(name.isEmpty ? 'Saved picture to your device' : 'Saved $name to your device'),
+      ));
+    } catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(SnackBar(
+        content: Text('Could not save picture: ${describeGallerySaveError(e)}'),
+      ));
+    } finally {
+      if (mounted) setState(() => _savingAssets.remove(asset.id));
     }
   }
 
@@ -659,7 +694,7 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
             // Ensure no overflow at 320dp: card width is constrained.
             final maxDeckWidth = constraints.maxWidth > 520 ? 520.0 : constraints.maxWidth;
             return Column(children: [
-              // Top action bar — touch-first: Undo / Favorite / Info. No desktop Keep/Delete.
+              // Top action bar — touch-first: Undo / Favorite / Save / Info. No desktop Keep/Delete.
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
                 decoration: BoxDecoration(
@@ -690,6 +725,10 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: _favoriteAction(context, review.assets.first, isDark, scheme),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _saveAction(context, review.assets.first, isDark, scheme),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -790,6 +829,8 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
                               videoController: _videoControllers[a.id],
                               videoLoading: _pendingVideo.contains(a.id),
                               onFavoriteToggle: () => ref.read(reviewProvider.notifier).toggleFavorite(a.id),
+                              onSave: a.isVideo ? null : () => _savePicture(a),
+                              saveBusy: _savingAssets.contains(a.id),
                               onInfo: () => _showExif(a),
                             ),
                           ),
@@ -986,16 +1027,83 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
                       ? Colors.transparent
                       : scheme.outlineVariant.withValues(alpha: isDark ? 0.15 : 0.5)),
             ),
-            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Icon(icon, size: 18, color: fg),
-              const SizedBox(width: 8),
-              Text(label,
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: fg,
-                        fontSize: 13,
-                      )),
-            ]),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Icon(icon, size: 18, color: fg),
+                const SizedBox(width: 8),
+                Text(label,
+                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: fg,
+                          fontSize: 13,
+                        )),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Save-to-device action for the picture currently on top of the deck.
+  /// Disabled (with an explanatory tooltip) for videos; shows a spinner and
+  /// ignores taps while a save is already running.
+  Widget _saveAction(BuildContext context, ImmichAsset asset, bool isDark, ColorScheme scheme) {
+    final isPicture = asset.isImage;
+    final busy = _savingAssets.contains(asset.id);
+    final enabled = isPicture && !busy;
+    final bg = !isPicture
+        ? scheme.surfaceContainerHighest.withValues(alpha: 0.5)
+        : (isDark ? Colors.white.withValues(alpha: 0.08) : scheme.surfaceContainerHighest);
+    final fg = isPicture ? scheme.onSurface : scheme.onSurfaceVariant.withValues(alpha: 0.5);
+    final tooltip = !isPicture
+        ? 'Only pictures can be saved to your device'
+        : (busy ? 'Saving picture…' : 'Save picture to device');
+    return Tooltip(
+      message: tooltip,
+      child: Semantics(
+        button: true,
+        enabled: enabled,
+        label: 'Save picture to device',
+        child: SizedBox(
+          height: 48,
+          child: Material(
+            color: bg,
+            borderRadius: BorderRadius.circular(14),
+            child: InkWell(
+              key: const Key('save-to-device-button'),
+              onTap: enabled ? () => _savePicture(asset) : null,
+              borderRadius: BorderRadius.circular(14),
+              child: Container(
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                      color: scheme.outlineVariant.withValues(alpha: isDark ? 0.15 : 0.5)),
+                ),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    if (busy)
+                      SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: fg),
+                      )
+                    else
+                      Icon(Icons.download_rounded, size: 18, color: fg),
+                    const SizedBox(width: 8),
+                    Text(busy ? 'Saving…' : 'Save',
+                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: fg,
+                              fontSize: 13,
+                            )),
+                  ]),
+                ),
+              ),
+            ),
           ),
         ),
       ),
@@ -1028,17 +1136,20 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
               border: Border.all(
                   color: isFav ? Colors.transparent : scheme.outlineVariant.withValues(alpha: isDark ? 0.15 : 0.5)),
             ),
-            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Icon(isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                  size: 18, color: isFav ? Colors.white : scheme.onSurface),
-              const SizedBox(width: 8),
-              Text(isFav ? 'Saved' : 'Favorite',
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: isFav ? Colors.white : scheme.onSurface,
-                        fontSize: 13,
-                      )),
-            ]),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Icon(isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                    size: 18, color: isFav ? Colors.white : scheme.onSurface),
+                const SizedBox(width: 8),
+                Text(isFav ? 'Saved' : 'Favorite',
+                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: isFav ? Colors.white : scheme.onSurface,
+                          fontSize: 13,
+                        )),
+              ]),
+            ),
           ),
         ),
       ),
